@@ -1,0 +1,16 @@
+build/
+.compile_commands.json
+compile_commands.json
+.vscode/
+*.log
+*.tmp
+.DS_Store
+.idea/
+*.iml
+out/
+*.class
+*.jar
+*.war
+*.ear
+target/
+*.Zone.Identifie

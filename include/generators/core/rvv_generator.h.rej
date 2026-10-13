@@ -1,0 +1,11 @@
+--- include/generators/core/rvv_generator.h
++++ include/generators/core/rvv_generator.h
+@@ -28,6 +28,8 @@
+         RVVTypeInfo info;
+         
++        llvm::errs() << "GET TYPE INFO FOR: " << clang_type << " sew: " << sew << "\n";
++
+         // Determine base type characteristics
+ 
+ 
+ 
