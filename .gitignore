@@ -13,4 +13,5 @@ out/
 *.war
 *.ear
 target/
-*.Zone.Identifie
+*.Zone.Identifier
+*:Zone.Identifier
