@@ -116,6 +116,12 @@ void applySEWScalarTypeFix(std::string &content, const std::string &sew) {
 
     std::regex scalarArrayRegex(R"(\bfloat\b(?=\s+[A-Za-z_][A-Za-z0-9_]*\s*\[[^\]]*\]))");
     content = std::regex_replace(content, scalarArrayRegex, scalarType);
+
+    std::regex constCastRegex(R"(\(const\s+float\s*\*\))");
+    content = std::regex_replace(content, constCastRegex, "(const " + scalarType + " *)");
+
+    std::regex castRegex(R"(\((?:\s*)float\s*\*\))");
+    content = std::regex_replace(content, castRegex, "(" + scalarType + " *)");
 }
 
 } // namespace
