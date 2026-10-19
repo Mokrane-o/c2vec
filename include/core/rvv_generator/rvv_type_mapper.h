@@ -16,31 +16,46 @@ struct RVVTypeInfo {
 
 class TypeMapper {
 public:
+    static std::string getLoadIntrinsicForSEW(const std::string& sew) {
+        if (sew == "8") return "__riscv_vle8";
+        if (sew == "16") return "__riscv_vle16";
+        if (sew == "32") return "__riscv_vle32";
+        if (sew == "64") return "__riscv_vle64";
+        return "__riscv_vle32";
+    }
+
+    static std::string getStoreIntrinsicForSEW(const std::string& sew) {
+        if (sew == "8") return "__riscv_vse8";
+        if (sew == "16") return "__riscv_vse16";
+        if (sew == "32") return "__riscv_vse32";
+        if (sew == "64") return "__riscv_vse64";
+        return "__riscv_vse32";
+    }
+
     static RVVTypeInfo getTypeInfo(const std::string& clang_type, const std::string& sew, const std::string& lmul) {
         RVVTypeInfo info;
         
-        // Determine base type characteristics
-        if (clang_type.find("double") != std::string::npos ||
+        // Determine base type characteristics. For float-like code generation, the scalar C
+        // declaration should mirror the configured SEW because the generated RVV lane type
+        // is defined by the build target, not by the original source scalar spelling.
+        const bool isFloatLike =
+            clang_type.find("double") != std::string::npos ||
             clang_type.find("float") != std::string::npos ||
             clang_type.find("_Float16") != std::string::npos ||
-            clang_type.find("__fp16") != std::string::npos) {
+            clang_type.find("__fp16") != std::string::npos;
+
+        if (isFloatLike) {
             info.op_suffix = "f";
             info.type_prefix = "float";
-            if (clang_type.find("double") != std::string::npos) {
+            if (sew == "64") {
                 info.c_type = "double";
                 info.element_size = 8;
-                info.load_intrinsic = "vle64";
-                info.store_intrinsic = "vse64";
-            } else if (clang_type.find("16") != std::string::npos || clang_type.find("fp16") != std::string::npos || clang_type.find("_Float16") != std::string::npos) {
+            } else if (sew == "16") {
                 info.c_type = "_Float16";
                 info.element_size = 2;
-                info.load_intrinsic = "vle16";
-                info.store_intrinsic = "vse16";
             } else {
                 info.c_type = "float";
                 info.element_size = 4;
-                info.load_intrinsic = "vle32";
-                info.store_intrinsic = "vse32";
             }
         } else if (clang_type.find("int") != std::string::npos) {
             info.op_suffix = "i";
@@ -48,20 +63,14 @@ public:
                 info.c_type = "int8_t";
                 info.type_prefix = "int8_t";
                 info.element_size = 1;
-                info.load_intrinsic = "vle8";
-                info.store_intrinsic = "vse8";
             } else if (clang_type.find("int16") != std::string::npos || clang_type.find("short") != std::string::npos) {
                 info.c_type = "int16_t";
                 info.type_prefix = "int16_t";
                 info.element_size = 2;
-                info.load_intrinsic = "vle16";
-                info.store_intrinsic = "vse16";
             } else {
                 info.c_type = "int32_t";
                 info.type_prefix = "int32_t";
                 info.element_size = 4;
-                info.load_intrinsic = "vle32";
-                info.store_intrinsic = "vse32";
             }
         } else if (clang_type.find("uint") != std::string::npos) {
             info.op_suffix = "u";
@@ -69,20 +78,14 @@ public:
                 info.c_type = "uint8_t";
                 info.type_prefix = "uint8_t";
                 info.element_size = 1;
-                info.load_intrinsic = "vle8";
-                info.store_intrinsic = "vse8";
             } else if (clang_type.find("uint16") != std::string::npos || clang_type.find("unsigned short") != std::string::npos) {
                 info.c_type = "uint16_t";
                 info.type_prefix = "uint16_t";
                 info.element_size = 2;
-                info.load_intrinsic = "vle16";
-                info.store_intrinsic = "vse16";
             } else {
                 info.c_type = "uint32_t";
                 info.type_prefix = "uint32_t";
                 info.element_size = 4;
-                info.load_intrinsic = "vle32";
-                info.store_intrinsic = "vse32";
             }
         } else {
             // Default to float32
@@ -90,9 +93,10 @@ public:
             info.type_prefix = "float";
             info.c_type = "float";
             info.element_size = 4;
-            info.load_intrinsic = "vle32";
-            info.store_intrinsic = "vse32";
         }
+
+        info.load_intrinsic = getLoadIntrinsicForSEW(sew);
+        info.store_intrinsic = getStoreIntrinsicForSEW(sew);
         
         // Construct vector type
         info.vtype = "v" + info.type_prefix + sew + lmul + "_t";
