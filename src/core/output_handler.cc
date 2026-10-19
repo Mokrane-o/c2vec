@@ -102,6 +102,22 @@ void removeNumericDefineLines(std::string &content) {
     content.swap(out);
 }
 
+void applySEWScalarTypeFix(std::string &content, const std::string &sew) {
+    std::string scalarType = (sew == "64") ? "double" : ((sew == "16") ? "_Float16" : "float");
+    if (scalarType == "float") {
+        return;
+    }
+
+    std::regex scalarDeclRegex(R"(\b(?:const\s+)?float\b(?=\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:\[[^\]]*\])?(?:\s*(?:=|,|;|\)|\]))))");
+    content = std::regex_replace(content, scalarDeclRegex, scalarType);
+
+    std::regex scalarPtrRegex(R"(\bfloat\b\s+\*(?:\s*restrict)?\s*(?=[A-Za-z_]))");
+    content = std::regex_replace(content, scalarPtrRegex, scalarType + " *");
+
+    std::regex scalarArrayRegex(R"(\bfloat\b(?=\s+[A-Za-z_][A-Za-z0-9_]*\s*\[[^\]]*\]))");
+    content = std::regex_replace(content, scalarArrayRegex, scalarType);
+}
+
 } // namespace
 
 std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::CompilerInstance &CI) {
@@ -454,6 +470,7 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
     }
     }
 
+    applySEWScalarTypeFix(Content, CodegenConfig::sew());
     std::string FinalContent = CleanHeader + Content;
 
     // Keep fp16 scalar tokens portable across toolchains.
