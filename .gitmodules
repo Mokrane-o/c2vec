@@ -16,3 +16,6 @@
 [submodule "third_party/onnx2c"]
 	path = third_party/onnx2c
 	url = https://github.com/kraiskil/onnx2c.git
+[submodule "third_party/k230_linux_sdk"]
+	path = third_party/k230_linux_sdk
+	url = https://github.com/kendryte/k230_linux_sdk.git
