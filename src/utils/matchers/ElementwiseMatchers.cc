@@ -120,6 +120,61 @@ bool ElementwiseMatchers::detectElementWise(const LoopPatternAnalysis &la, Opera
         }
     }
 
+    // The elementwise generator emits one RVV instruction for the detected
+    // operation.  Do not classify a compound expression such as
+    // `(x - mean) * inv_std * scale + bias` as a single binary operation:
+    // doing so would silently drop all but the operands selected by the
+    // matcher.  Such expressions must remain on the original scalar path
+    // until a fused expression generator exists.
+    auto binaryOperatorCount = [](const std::string &expr) {
+        size_t count = 0;
+        for (size_t i = 0; i < expr.size(); ++i) {
+            const char ch = expr[i];
+            if (ch != '+' && ch != '-' && ch != '*' && ch != '/') {
+                continue;
+            }
+
+            size_t prev = i;
+            while (prev > 0 && std::isspace(static_cast<unsigned char>(expr[prev - 1]))) {
+                --prev;
+            }
+            size_t next = i + 1;
+            while (next < expr.size() && std::isspace(static_cast<unsigned char>(expr[next]))) {
+                ++next;
+            }
+
+            // A '*' immediately before an operand is pointer dereference,
+            // not a binary multiplication.
+            if (ch == '*' && (prev == 0 || expr[prev - 1] == '(' ||
+                              expr[prev - 1] == '+' || expr[prev - 1] == '-' ||
+                              expr[prev - 1] == '*' || expr[prev - 1] == '/')) {
+                continue;
+            }
+
+            // A leading sign, or a sign following another operator or an
+            // opening parenthesis, is unary.
+            if ((ch == '+' || ch == '-') &&
+                (prev == 0 || expr[prev - 1] == '(' || expr[prev - 1] == '+' ||
+                 expr[prev - 1] == '-' || expr[prev - 1] == '*' ||
+                 expr[prev - 1] == '/')) {
+                continue;
+            }
+
+            // Avoid treating an exponent sign as a binary operator.
+            if ((ch == '+' || ch == '-') && next > i + 1 &&
+                i > 0 && (expr[i - 1] == 'e' || expr[i - 1] == 'E')) {
+                continue;
+            }
+
+            ++count;
+        }
+        return count;
+    };
+
+    if (binaryOperatorCount(la.assignmentRHS) > 1) {
+        return false;
+    }
+
     // Check for slice operations: single input array with simple array access (possibly with offset)
     // These should be handled by SliceMatchers, not ElementwiseMatchers
     if (paramOrder.size() == 1) {
