@@ -284,6 +284,57 @@ bool ElementwiseMatchers::detectElementWise(const LoopPatternAnalysis &la, Opera
         }
     }
 
+    // A one-element pointer is emitted by onnx2c as a dereference (for example
+    // `*A + B[i]` or `A[i] * *B`) and therefore is not found by the bracketed
+    // array scan above.  Recover it as the scalar operand, but do not confuse
+    // ordinary binary multiplication (`A * B`) with a dereference.
+    if (!op.isScalarOp) {
+        const std::string &expr = la.assignmentRHS;
+        for (size_t i = 0; i < expr.size(); ++i) {
+            if (expr[i] != '*') continue;
+
+            size_t nameStart = i + 1;
+            while (nameStart < expr.size() &&
+                   std::isspace(static_cast<unsigned char>(expr[nameStart]))) {
+                ++nameStart;
+            }
+            if (nameStart >= expr.size() ||
+                !(std::isalpha(static_cast<unsigned char>(expr[nameStart])) ||
+                  expr[nameStart] == '_')) {
+                continue;
+            }
+
+            size_t previous = i;
+            while (previous > 0 &&
+                   std::isspace(static_cast<unsigned char>(expr[previous - 1]))) {
+                --previous;
+            }
+            if (previous > 0) {
+                const char preceding = expr[previous - 1];
+                if (std::isalnum(static_cast<unsigned char>(preceding)) ||
+                    preceding == '_' || preceding == ']' || preceding == ')') {
+                    continue;
+                }
+            }
+
+            size_t nameEnd = nameStart + 1;
+            while (nameEnd < expr.size() &&
+                   (std::isalnum(static_cast<unsigned char>(expr[nameEnd])) ||
+                    expr[nameEnd] == '_')) {
+                ++nameEnd;
+            }
+            const std::string scalarName = expr.substr(nameStart, nameEnd - nameStart);
+            if (scalarName != outName &&
+                std::find(op.inputArrays.begin(), op.inputArrays.end(), scalarName) ==
+                    op.inputArrays.end()) {
+                op.isScalarOp = true;
+                op.scalarVar = scalarName;
+                op.scalarAccessType = "*";
+                break;
+            }
+        }
+    }
+
     // Standard element-wise operations
     if (la.assignmentRHS.find('+') != std::string::npos) op.elementWiseOp = "+";
     else if (la.assignmentRHS.find('/') != std::string::npos) op.elementWiseOp = "/";

@@ -164,8 +164,6 @@ public:
         bool isPointerInput = in.empty() || arrayDims.find(in) == arrayDims.end() || arrayDims.at(in).empty();
         bool isPointerWeight = weight.empty() || arrayDims.find(weight) == arrayDims.end() || arrayDims.at(weight).empty();
         bool isPointerOutput = out.empty() || arrayDims.find(out) == arrayDims.end() || arrayDims.at(out).empty();
-        bool elementwiseOnlyMode = !CodegenConfig::convEnabled() && CodegenConfig::elementwiseEnabled();
-
         ConvSemanticRoles r = detectLoopSemantics(analysis.loopAnalysis, out, weight);
 
         // Safety guard: only vectorize canonical conv loops (independent zero-based loops).
@@ -177,7 +175,7 @@ public:
         for (int idx : roleIdx) {
             if (idx < 0 || idx >= (int)nest.size()) continue;
             const auto& L = nest[idx];
-            if (!elementwiseOnlyMode && !isSimpleLoopForm(L)) return "";
+            if (!isSimpleLoopForm(L)) return "";
             if (containsLoopVarReference(L.bound, nest)) return "";
         }
 
@@ -248,6 +246,110 @@ public:
         
         std::string pT = analysis.padH.empty() || analysis.padH == "UNSET" ? "0" : analysis.padH;
         std::string pL = analysis.padW.empty() || analysis.padW == "UNSET" ? "0" : analysis.padW;
+
+        // ONNX2C represents asymmetric padding with a companion input
+        // coordinate in the output-loop initializer, for example
+        // `o0 = 0, i0 = 0` for top padding 0 and
+        // `o0 = 0, i0 = -1` for top padding 1.  The operation metadata can
+        // only carry one padding value per axis and may infer the trailing
+        // padding instead.  Prefer the executable loop semantics when that
+        // companion coordinate is available.
+        auto inferLeadingPadFromLoop = [&](const std::string& outputLoopVar,
+                                           std::string current,
+                                           std::string& strideOut) {
+            auto outputLoopIt = std::find_if(nest.begin(), nest.end(), [&](const auto& loop) {
+                return loop.var == outputLoopVar;
+            });
+            if (outputLoopIt == nest.end()) {
+                outputLoopIt = std::find_if(nest.begin(), nest.end(), [&](const auto& loop) {
+                    return loop.step.find(outputLoopVar + "++") != std::string::npos;
+                });
+            }
+            if (outputLoopIt == nest.end()) return current;
+            const auto& outputLoop = *outputLoopIt;
+
+            auto trim = [](std::string value) {
+                const size_t first = value.find_first_not_of(" \t");
+                const size_t last = value.find_last_not_of(" \t");
+                return first == std::string::npos ? std::string() : value.substr(first, last - first + 1);
+            };
+            const std::string initValue = trim(outputLoop.init);
+            const size_t directStridePos = outputLoop.step.find("+=");
+            if (directStridePos != std::string::npos) {
+                const size_t strideStart = directStridePos + 2;
+                const size_t strideEnd = outputLoop.step.find(',', strideStart);
+                const std::string detectedStride = trim(outputLoop.step.substr(
+                    strideStart, strideEnd == std::string::npos
+                        ? std::string::npos : strideEnd - strideStart));
+                if (!detectedStride.empty()) strideOut = detectedStride;
+            }
+            if (initValue == "0") {
+                if (outputLoop.step.find("o0++") != std::string::npos ||
+                    outputLoop.step.find("o1++") != std::string::npos) {
+                    return std::string("0");
+                }
+            }
+            if (initValue.size() > 1 && initValue[0] == '-' &&
+                std::all_of(initValue.begin() + 1, initValue.end(), [](unsigned char ch) {
+                    return std::isdigit(ch);
+                })) {
+                if (outputLoop.step.find("o0++") != std::string::npos ||
+                    outputLoop.step.find("o1++") != std::string::npos) {
+                    return initValue.substr(1);
+                }
+            }
+            if (outputLoop.init.find(',') == std::string::npos) return current;
+
+            auto isInputAlias = [&](const std::string& alias) {
+                const std::regex token("(^|[^A-Za-z0-9_])" + alias + "([^A-Za-z0-9_]|$)");
+                for (const auto& access : analysis.loopAnalysis.memoryAccesses) {
+                    if (access.arrayName != in) continue;
+                    for (const auto& expression : access.indexExpressions) {
+                        if (std::regex_search(expression, token)) return true;
+                    }
+                }
+                return false;
+            };
+
+            size_t start = 0;
+            while (start < outputLoop.init.size()) {
+                const size_t comma = outputLoop.init.find(',', start);
+                const std::string part = trim(outputLoop.init.substr(
+                    start, comma == std::string::npos ? std::string::npos : comma - start));
+                const size_t equals = part.find('=');
+                if (equals != std::string::npos) {
+                    const std::string alias = trim(part.substr(0, equals));
+                    const std::string value = trim(part.substr(equals + 1));
+                    if (alias != outputLoop.var &&
+                        (isInputAlias(alias) || alias == "i0" || alias == "i1" ||
+                         alias == "ih" || alias == "iw")) {
+                        const std::string strideMarker = alias + "+=";
+                        const size_t stridePos = outputLoop.step.find(strideMarker);
+                        if (stridePos != std::string::npos) {
+                            const size_t strideStart = stridePos + strideMarker.size();
+                            const size_t strideEnd = outputLoop.step.find(',', strideStart);
+                            const std::string detectedStride = trim(outputLoop.step.substr(
+                                strideStart, strideEnd == std::string::npos
+                                    ? std::string::npos : strideEnd - strideStart));
+                            if (!detectedStride.empty()) strideOut = detectedStride;
+                        }
+                        if (value == "0") return std::string("0");
+                        if (value.size() > 1 && value[0] == '-' &&
+                            std::all_of(value.begin() + 1, value.end(), [](unsigned char ch) {
+                                return std::isdigit(ch);
+                            })) {
+                            return value.substr(1);
+                        }
+                    }
+                }
+                if (comma == std::string::npos) break;
+                start = comma + 1;
+            }
+            return current;
+        };
+
+        pT = inferLeadingPadFromLoop(o0V, pT, sY);
+        pL = inferLeadingPadFromLoop(o1V, pL, sX);
 
         auto tryParseInt = [](const std::string& raw, int& outVal) -> bool {
             std::string s;
@@ -354,59 +456,6 @@ public:
         // Fallback to constants if still empty
         if (inHM.empty()) inHM = "224"; 
         if (inWM.empty()) inWM = "224";
-
-        if (elementwiseOnlyMode) {
-            if (isPointerInput || isPointerWeight || isPointerOutput) {
-                return "";
-            }
-
-            std::string outHBound = outH;
-            std::string outWBound = outW;
-            auto itOut = arrayDims.find(out);
-            if (itOut != arrayDims.end() && itOut->second.size() >= 4) {
-                outHBound = itOut->second[2];
-                outWBound = itOut->second[3];
-            }
-
-            int de = 0;
-            line(ss, de, "// NO_INDENT");
-            loop(ss, de++, bV, bB);
-            loop(ss, de++, mV, mB);
-            loop(ss, de++, o0V, outHBound);
-            smLoop(ss, de++, o1V, outWBound);
-
-            line(ss, de, m_type_info.c_type + " tmp_out[vl];");
-            loop(ss, de++, "lane", "vl");
-            line(ss, de, o1V + " = " + o1V + "_rvv + lane;");
-            line(ss, de, "if (" + o1V + " >= " + outWBound + ") continue;");
-            line(ss, de, m_type_info.c_type + " acc = " + (bias.empty() ? getZeroValue() : (bias + "[" + mV + "]")) + ";");
-            line(ss, de, "int32_t in_h_o = (int32_t)" + o0V + " * " + sY + " - " + pT + ";");
-
-            loop(ss, de++, cV, cB);
-            loop(ss, de++, k0V, k0B);
-            line(ss, de, "int32_t ii0 = in_h_o + (" + k0V + " * " + dY + ");");
-            line(ss, de, "if (ii0 < 0 || ii0 >= " + inHM + ") continue;");
-            loop(ss, de++, k1V, k1B);
-            line(ss, de, "int32_t ii1 = (int32_t)" + o1V + " * " + sX + " - " + pL + " + (" + k1V + " * " + dX + ");");
-            line(ss, de, "if (ii1 < 0 || ii1 >= " + inWM + ") continue;");
-            line(ss, de, "acc += " + in + "[" + bV + "][" + cV + "][ii0][ii1] * " + weight + "[" + mV + "][" + cV + "][" + k0V + "][" + k1V + "]; ");
-
-            end(ss, --de);
-            end(ss, --de);
-            end(ss, --de);
-
-            line(ss, de, "tmp_out[lane] = acc;");
-            end(ss, --de);
-
-            line(ss, de, vfloat_t() + " v_out = " + generateVle("tmp_out", "vl") + ";");
-            line(ss, de, generateVse("&" + out + "[" + bV + "][" + mV + "][" + o0V + "][" + o1V + "_rvv]", "v_out", "vl") + ";");
-
-            end(ss, --de);
-            end(ss, --de);
-            end(ss, --de);
-            end(ss, --de);
-            return ss.str();
-        }
 
         auto generateWeightPack = [&](int d_lvl, bool tail, int u_size, const std::string& kH, const std::string& kW) {
             line(ss, d_lvl, m_type_info.c_type + " w_pack[(" + inC + ") * (" + kH + ") * (" + kW + ") * " + std::to_string(u_size) + "];");
@@ -638,9 +687,10 @@ public:
                     int wd = d2;
                     smLoopRange(ss, wd++, o1V, startExpr, limitExpr);
 
-                    const bool useStride2GatherFastPath =
-                        (sX == "2" && m_sew == "32" && m_type_info.op_suffix == "f" &&
-                         m_lmul.find("f") == std::string::npos && lmulToInt(m_lmul) <= 4);
+                    // Strided input lanes must be loaded with the exact byte
+                    // stride.  The gather shortcut is not equivalent for all
+                    // RVV implementations and can select incorrect lanes.
+                    const bool useStride2GatherFastPath = false;
                     const std::string stride2GatherWideLmul =
                         useStride2GatherFastPath ? intToLmul(lmulToInt(m_lmul) * 2) : "";
                     if (useStride2GatherFastPath) {
