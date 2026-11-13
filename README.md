@@ -55,9 +55,9 @@ you must pass frontend flags via `--extra-arg` so Clang accepts `_Float16`.
 - **LMUL** (Length Multiplier): 1, 2, 4, 8
 - **All combinations supported**: 16m1, 16m2, 32m1, 32m2, 32m4, 32m8, 64m1, 64m2, 64m4, 64m8
 
-**Interactive Configuration:**
+**Default Configuration:**
 ```bash
-cmake ..  # Prompts for SEW and LMUL values
+cmake ..  # Uses SEW=32 and LMUL=1
 ```
 
 ## Requirements
@@ -71,7 +71,7 @@ cmake ..  # Prompts for SEW and LMUL values
 ```bash
 mkdir build
 cd build
-cmake ..  # Interactive prompts for RVV SEW and LMUL configuration
+cmake ..  # Uses the default RVV configuration: SEW=32, LMUL=1
 make
 ```
 

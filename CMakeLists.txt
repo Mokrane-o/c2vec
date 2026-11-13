@@ -9,32 +9,20 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Configuration options for RVV
-set(SEW "" CACHE STRING "Standard Element Width (SEW) for RVV vectors")
-set(LMUL "" CACHE STRING "Length Multiplier (LMUL) for RVV vectors")
-
-if(NOT SEW OR "$ENV{MAKELEVEL}" STREQUAL "")
-    message(STATUS "Prompting for RVV SEW.")
-    execute_process(
-        COMMAND /bin/sh -c "val=''; while [ -z \"$val\" ]; do read -p 'Enter RVV SEW (e.g. 16,32,64): ' val < /dev/tty; done; echo \$val"
-        OUTPUT_VARIABLE _SEW_INPUT
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    set(SEW ${_SEW_INPUT} CACHE STRING "Standard Element Width (SEW) for RVV vectors" FORCE)
+if(NOT DEFINED SEW OR SEW STREQUAL "")
+    set(SEW 32 CACHE STRING "Standard Element Width (SEW) for RVV vectors" FORCE)
+else()
+    set(SEW "${SEW}" CACHE STRING "Standard Element Width (SEW) for RVV vectors")
 endif()
 
-if(NOT LMUL OR "$ENV{MAKELEVEL}" STREQUAL "")
-    message(STATUS "Prompting for RVV LMUL.")
-    execute_process(
-        COMMAND /bin/sh -c "val=''; while [ -z \"$val\" ]; do read -p 'Enter RVV LMUL (e.g. 1,2,4,8): ' val < /dev/tty; done; echo \$val"
-        OUTPUT_VARIABLE _LMUL_INPUT
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-    )
-    set(LMUL ${_LMUL_INPUT} CACHE STRING "Length Multiplier (LMUL) for RVV vectors" FORCE)
+if(NOT DEFINED LMUL OR LMUL STREQUAL "")
+    set(LMUL 1 CACHE STRING "Length Multiplier (LMUL) for RVV vectors" FORCE)
+else()
+    set(LMUL "${LMUL}" CACHE STRING "Length Multiplier (LMUL) for RVV vectors")
 endif()
 
 message(STATUS "RVV Configuration: SEW=${SEW}, LMUL=${LMUL}")
-message(STATUS "To change configuration non-interactively: ./cmake.sh -DSEW=<value> -DLMUL=<value>")
-message(STATUS "To reset to defaults: ./cmake.sh")
+message(STATUS "Override with: cmake .. -DSEW=<value> -DLMUL=<value>")
 
 # Define preprocessor macros for the configuration
 add_definitions(-DRVV_SEW=${SEW} -DRVV_LMUL=${LMUL})

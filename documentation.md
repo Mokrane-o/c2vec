@@ -22,7 +22,7 @@ Build and run locally:
 git clone <repo-url>
 cd c2rvv
 mkdir build && cd build
-cmake ..  # Interactive prompts for RVV SEW and LMUL configuration
+cmake ..  # Uses the default RVV configuration: SEW=32, LMUL=1
 make -j$(nproc)
 ./c2rvv --help
 ```
