@@ -216,6 +216,9 @@ EOF
     echo "  -> Mode [Final Standard]: standard (full conversion)"
     "$C2RVV" "$SCALAR_C" -o "$STANDARD_RVV"
     
+    echo "  -> Copying rvv_math.h to current working directory..."
+    cp "$RVV_MATH_H" "$WORK_DIR/"
+    
     echo "  -> Compiling & Linking Standard Test Binary..."
     $CC $CFLAGS -c "$STANDARD_RVV" -Dentry=${model_safe}_rvv_entry -DC2RVV_NO_WEAK_MAIN_STUB -o "$MODEL_OUT/rvv.o"
     $CC $CFLAGS "$TEST_C" "$MODEL_OUT/scalar.o" "$MODEL_OUT/rvv.o" -lm -o "$STANDARD_BIN"
