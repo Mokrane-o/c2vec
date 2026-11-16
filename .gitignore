@@ -15,3 +15,11 @@ out/
 target/
 *.Zone.Identifier
 *:Zone.Identifier
+tests/onnx_models/test_results/
+# Compiled RISC-V ELF executables
+*.out
+*.elf
+
+# Object files
+*.o
+*.a

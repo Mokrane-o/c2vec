@@ -1,9 +1,9 @@
 #!/bin/bash
 # ==============================================================================
-# End-to-End ONNX to RISC-V Vector (RVV) Test Suite via Docker
+# End-to-End ONNX to RISC-V Vector (RVV) Test Suite (Fully General)
 # Uses container-compiled tools and container-side Spike/PK execution.
 # Usage: ./diagnosis.sh
-#     or: MODEL=vit-layer6.onnx ./diagnosis.sh
+#     or: MODEL=my_custom_model ./diagnosis.sh
 # ==============================================================================
 set -e
 
@@ -24,7 +24,6 @@ if [ -z "$DOCKER_CONTAINER" ]; then
     echo "=========================================================="
     echo "[2/3] Launching Test Suite Inside Docker Container..."
     echo "=========================================================="
-    # Mount the repository root so paths match inside the container
     docker run --rm -it \
         -v "$C2VEC_ROOT:/workspace" \
         -w "/workspace/$(realpath --relative-to="$C2VEC_ROOT" "$WORK_DIR")" \
@@ -75,17 +74,15 @@ RVV_MATH_H="/workspace/include/utils/rvv_math.h"
 # Verify that binaries exist before running
 if [ ! -f "$ONNX2C" ] || [ ! -f "$C2RVV" ]; then
     echo "Error: Binaries failed to build!"
-    echo "  - expected onnx2c: $ONNX2C"
-    echo "  - expected c2rvv:  $C2RVV"
     exit 1
 fi
 
 # Compilation Flags
 CFLAGS="-march=rv64gcv_zvfh -mabi=lp64d -O3 -std=c99"
-OUT_BASE="$WORK_DIR/build_output"
+OUT_BASE="$WORK_DIR/test_results"
 mkdir -p "$OUT_BASE"
 
-# Determine Models to Test
+# Determine Models to Test Dynamically
 MODELS=()
 if [ -n "$MODEL" ]; then
     target_model="${MODEL%.onnx}"
@@ -126,7 +123,7 @@ OP_MODES["concat_only"]="--disable-all-rvv=true --enable-concat=true"
 OP_MODES["split_only"]="--disable-all-rvv=true --enable-split=true"
 
 echo "=========================================================="
-echo "Starting c2rvv Test Suite (Per-Model .md Reports)"
+echo "Starting c2rvv General Test Suite (Per-Model .md Reports)"
 echo "Target Models: ${MODELS[*]}"
 echo "=========================================================="
 echo ""
@@ -141,59 +138,66 @@ for model in "${MODELS[@]}"; do
         cp "$RVV_MATH_H" "$MODEL_OUT/"
     fi
     
-    # Normalize model name for C identifiers and test filenames (replace '-' with '_')
+    # Normalize model name for C identifiers (replace '-' with '_')
     model_safe=$(echo "$model" | tr '[:upper:]' '[:lower:]' | tr '-' '_')
     
-    # Verify that the user's test file exists
-    TEST_C="$WORK_DIR/test_${model_safe}.c"
+    # Universal general test harness (single file used for all models)
+    TEST_C="$WORK_DIR/harness.c"
     if [ ! -f "$TEST_C" ]; then
-        TEST_C="$WORK_DIR/test_${model}.c"
-        if [ ! -f "$TEST_C" ]; then
-            echo "Error: Required test file not found at $WORK_DIR/test_${model_safe}.c!"
-            exit 1
-        fi
+        echo "Error: Universal test harness not found at $TEST_C!"
+        exit 1
     fi
     
-    # Initialize model-specific Markdown report named after the model
+    # Initialize model-specific Markdown report
     REPORT_MD="$OUT_BASE/${model}_evaluation_report.md"
-    cat << EOF > "$REPORT_MD"
-# c2rvv Evaluation Report: $model
-**ONNX File:** \`${model}.onnx\`  
-**Test Harness:** \`$(basename "$TEST_C")\`  
-**Execution Timestamp:** $(date)
-
----
-EOF
-
+    
     echo "----------------------------------------------------------"
-    echo "Processing Model: $model (Using $TEST_C)"
+    echo "Processing Model: $model"
     echo "----------------------------------------------------------"
     
-    # Step 1: Generate Scalar C code using container-compiled onnx2c
-    SCALAR_C="$MODEL_OUT/test_file_c.c"
-    echo "[1/3] Running onnx2c..."
+    # Step 1: Generate Scalar C code -> [model]_c.c
+    SCALAR_C="$WORK_DIR/${model}_c.c"
+    echo "[1/4] Running onnx2c -> saving to ${model}_c.c..."
     "$ONNX2C" "$ONNX_FILE" > "$SCALAR_C"
     
-    # Step 2: Compile the scalar baseline object once
-    echo "[2/3] Compiling Scalar Object..."
+    # Step 2: Compile Scalar Object independently with symbol remapping
+    echo "[2/4] Compiling Scalar Object..."
     $CC $CFLAGS -c "$SCALAR_C" -Dentry=${model_safe}_scalar_entry -o "$MODEL_OUT/scalar.o"
     
-    # Step 3: Loop through each isolation mode
+    # Initialize report file header
+    {
+        echo "# c2rvv Evaluation Report: $model"
+        echo "**ONNX File:** \`${model}.onnx\`"
+        echo "**Test Harness:** \`$(basename "$TEST_C")\`"
+        echo "**Execution Timestamp:** $(date)"
+        echo ""
+        echo "---"
+        echo ""
+    } > "$REPORT_MD"
+
+    # Step 3: Loop through each isolation sweep mode
     for mode in "${!OP_MODES[@]}"; do
-        RVV_C="$MODEL_OUT/test_file_rvv.c"
-        OUT_BIN="$MODEL_OUT/test_file.out"
+        RVV_C="$WORK_DIR/${model}_rvv.c"
+        OUT_BIN="$MODEL_OUT/test_file_$mode.out"
         
         echo "  -> Mode [Sweep]: $mode"
         
-        # Transpile C to RVV C using container-compiled c2rvv
+        # Transpile C to RVV C
         "$C2RVV" "$SCALAR_C" -o "$RVV_C" ${OP_MODES[$mode]}
         
-        # Cross-Compile RVV Object and link with user test file & scalar object
-        echo "  -> Compiling & Linking Test Binary..."
-        $CC $CFLAGS -c "$RVV_C" -Dentry=${model_safe}_rvv_entry -DC2RVV_NO_WEAK_MAIN_STUB -o "$MODEL_OUT/rvv.o"
-        $CC $CFLAGS "$TEST_C" "$MODEL_OUT/scalar.o" "$MODEL_OUT/rvv.o" -lm -o "$OUT_BIN"
+        # Compile RVV Object independently with symbol remapping
+        $CC $CFLAGS -c "$RVV_C" -Dentry=${model_safe}_rvv_entry -o "$MODEL_OUT/rvv.o"
         
-        # Run on container's Spike + PK, stream live to terminal, and append to the report
+        # Link universal harness with both isolated object files
+        $CC $CFLAGS \
+            -DMODEL_NAME=${model_safe} \
+            -DMODEL_NAME_STR="\"${model} [$mode]\"" \
+            "$TEST_C" \
+            "$MODEL_OUT/scalar.o" \
+            "$MODEL_OUT/rvv.o" \
+            -lm -o "$OUT_BIN"
+        
+        # Run on Spike + PK, stream live to terminal, and log to report
         echo "  -> Executing on Spike [$mode]:"
         {
             echo "## Mode: \`$mode\`"
@@ -205,23 +209,41 @@ EOF
             fi
             echo "\`\`\`"
             echo ""
-        } | tee -a "$REPORT_MD"
-        echo ""
+        } >> "$REPORT_MD"
+        
+        # Also mirror live output to console
+        tail -n +2 <( {
+            echo "## Mode: \`$mode\`"
+            echo "\`\`\`text"
+            if [ -f "$WORK_DIR/cifar10_classes.csv" ]; then
+                "$SPIKE" --isa=rv64gcv_zvfh "$PK" "$OUT_BIN" "$WORK_DIR/cifar10_classes.csv"
+            else
+                "$SPIKE" --isa=rv64gcv_zvfh "$PK" "$OUT_BIN"
+            fi
+            echo "\`\`\`"
+            echo ""
+        } )
     done
     
     # Step 4: Run Final Standard Mode (Full conversion)
-    STANDARD_RVV="$MODEL_OUT/${model}_standard_rvv.c"
+    STANDARD_RVV="$WORK_DIR/${model}_rvv.c"
     STANDARD_BIN="$MODEL_OUT/${model}_standard.out"
     
     echo "  -> Mode [Final Standard]: standard (full conversion)"
     "$C2RVV" "$SCALAR_C" -o "$STANDARD_RVV"
     
-    echo "  -> Copying rvv_math.h to current working directory..."
-    cp "$RVV_MATH_H" "$WORK_DIR/"
+    if [ -f "$RVV_MATH_H" ]; then
+        cp "$RVV_MATH_H" "$WORK_DIR/"
+    fi
     
-    echo "  -> Compiling & Linking Standard Test Binary..."
-    $CC $CFLAGS -c "$STANDARD_RVV" -Dentry=${model_safe}_rvv_entry -DC2RVV_NO_WEAK_MAIN_STUB -o "$MODEL_OUT/rvv.o"
-    $CC $CFLAGS "$TEST_C" "$MODEL_OUT/scalar.o" "$MODEL_OUT/rvv.o" -lm -o "$STANDARD_BIN"
+    $CC $CFLAGS -c "$STANDARD_RVV" -Dentry=${model_safe}_rvv_entry -o "$MODEL_OUT/rvv.o"
+    $CC $CFLAGS \
+        -DMODEL_NAME=${model_safe} \
+        -DMODEL_NAME_STR="\"${model} [Standard]\"" \
+        "$TEST_C" \
+        "$MODEL_OUT/scalar.o" \
+        "$MODEL_OUT/rvv.o" \
+        -lm -o "$STANDARD_BIN"
     
     echo "  -> Executing Standard Build on Spike:"
     {
@@ -234,8 +256,7 @@ EOF
         fi
         echo "\`\`\`"
         echo ""
-    } | tee -a "$REPORT_MD"
-    echo ""
+    } >> "$REPORT_MD"
     
     echo "  ✓ Report saved to: $REPORT_MD"
 done

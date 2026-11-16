@@ -479,18 +479,6 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
     applySEWScalarTypeFix(Content, CodegenConfig::sew());
     std::string FinalContent = CleanHeader + Content;
 
-    // Keep fp16 scalar tokens portable across toolchains.
-    // Add a weak main stub for standalone compile/link flows when no main exists.
-    // A strong main from user code overrides this symbol during linking.
-    if (FinalContent.find("int main(") == std::string::npos &&
-        FinalContent.find("int main(void)") == std::string::npos) {
-        FinalContent += "\n#ifndef C2RVV_NO_WEAK_MAIN_STUB\n";
-        FinalContent += "int __attribute__((weak)) main(void) {\n";
-        FinalContent += "    return 0;\n";
-        FinalContent += "}\n";
-        FinalContent += "#endif\n";
-    }
-
     return FinalContent;
 }
 

@@ -214,6 +214,124 @@ c2rvv is designed to work as part of the onnx2c pipeline:
 2. c2rvv optimizes the generated C code for RISC-V Vector extensions
 3. The resulting code can be compiled with a RISC-V toolchain for deployment
 
+
+# Containerized Development Environment & Workflow
+## Automatic testing and diagnosis
+### Running Automated Diagnostic Scripts (`diagnosis.sh`)
+
+The automated test suite:
+
+- Runs isolated operation sweeps.
+- Links scalar and RVV objects against a universal test harness (`harness.c`).
+- Performs simulation validation using Spike.
+- Generates per-model Markdown evaluation reports (`*_evaluation_report.md`).
+
+#### Naming Convention
+
+To ensure smooth pattern matching and eliminate lookup errors, model test harnesses use underscore-normalized filenames.
+
+For example:
+
+- ONNX model: `model_name.onnx` or `model-name.onnx`
+- Test harness: `test_model_name.c`
+
+#### Run the Entire Test Suite
+
+Execute the complete diagnostic suite and generate evaluation reports:
+
+#### Run Diagnostics for a Single Model
+
+To run diagnostics for a specific target model:
+you have to be in the directory of the onnx models
+
+```bash
+cd tests/onnx_models/
+```
+then run the automatic test shell script, it pulls the docker image and runs the test from scratch. It: 
+
+1. deletes the old build folders and builds them from scratch. 
+2. initializes the submodules.
+3. converts onnx models to c with the submodule onnx2c
+4. converts the c code to rvv
+5. compiles the rvv code with spike simulator and pk.
+
+```bash
+MODEL=vit-layer6 ./tests/onnx_models/diagnosis_docker.sh
+```
+
+## Manual compilation using the docker container
+To ensure reproducible compilation and execution via **Spike/PK**, development and testing can be run inside the official Docker container environment.
+
+## 0. Pull the docker container
+
+pull the docker container that contains the risc-v toolchain, spike and proxy kernel (pk) necessary to compile the rvv codes.
+
+```bash
+docker pull 25om25/riscv-toolchain-env:latest
+```
+
+## 1. Run the Docker Container to Use the Compiler
+
+Launch an interactive shell session, mounting your repository root to `/workspace`:
+
+```bash
+docker run --rm -it \
+    -v "$(pwd):/workspace" \
+    -w "/workspace" \
+    -e DOCKER_CONTAINER=1 \
+    25om25/riscv-toolchain-env:latest \
+    bash
+```
+
+## 2. Initialize Submodules for `onnx2c`
+
+Ensure Git submodules are fully synced and initialized inside your workspace root:
+
+```bash
+git submodule update --init --recursive
+```
+
+## 3. Build `onnx2c` and Convert ONNX to C
+
+Build the `onnx2c` compiler tool with tests disabled to avoid target header errors.
+
+The build folder has to be removed in case it was built outside the container, which will create local paths that will make the conversion fail in the container (same with the c2rvv).
+
+```bash
+cd /workspace/third_party/onnx2c
+rm -rf build && mkdir -p build && cd build
+cmake .. -DTONNX2C_BUILD_TESTS=OFF
+make onnx2c -j$(nproc)
+```
+Convert an ONNX model into scalar C code:
+
+```bash
+/workspace/third_party/onnx2c/build/onnx2c \
+    /workspace/tests/onnx_models/vit-layer6.onnx \
+    > /workspace/tests/onnx_models/vit_layer6_c.c
+```
+
+## 4. Build `c2rvv` and Compile C Files Individually
+
+Navigate to the repository root, configure CMake, and compile `c2rvv`:
+
+```bash
+cd /workspace
+rm -rf build && mkdir -p build && cd build
+cmake ..
+make -j$(nproc)
+```
+
+To compile/transpile individual files within the build directory:
+
+```bash
+cd /workspace/build
+./c2rvv ../tests/onnx_models/vit_layer6_c.c \
+    -o ../tests/onnx_models/vit_layer6_rvv.c
+```
+
+
+
 ## Documentation
 
 - **[documentation.md](documentation.md)**: Comprehensive developer documentation including architecture, usage, troubleshooting, and contribution guidelines
