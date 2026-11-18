@@ -1,5 +1,8 @@
 #include "core/output_handler.h"
 #include "utils/codegen_config.h"
+#ifdef C2VEC_TARGET_SVE
+#include "generators/core/sve_generator.h"
+#endif
 #include "clang/Rewrite/Core/Rewriter.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "llvm/Support/CommandLine.h"
@@ -190,10 +193,13 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
             size_t last = trimmed.find_last_not_of(" \t\r");
             trimmed = trimmed.substr(first, last - first + 1);
 
+            // Match the beginning of a declaration. SVE calls contain casts
+            // such as (uint64_t), which must not make a store look like an
+            // unused integer declaration immediately before another loop.
             const bool looksIntDecl =
-                (trimmed.find("signed") != std::string::npos ||
-                 trimmed.find("unsigned") != std::string::npos ||
-                 trimmed.find("int") != std::string::npos);
+                trimmed.rfind("signed ", 0) == 0 || trimmed.rfind("unsigned ", 0) == 0 ||
+                trimmed.rfind("int ", 0) == 0 || trimmed.rfind("int32_t ", 0) == 0 ||
+                trimmed.rfind("uint32_t ", 0) == 0;
             const bool endsWithSemi = !trimmed.empty() && trimmed.back() == ';';
             const bool hasInitializer = trimmed.find('=') != std::string::npos;
             const bool isConstDecl = trimmed.find("const ") != std::string::npos;
@@ -232,6 +238,17 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
         fix_bc("tensor_beta[");
     }
 
+#ifdef C2VEC_TARGET_SVE
+    std::string CleanHeader =
+        "// Produced by c2sve-transformer\n"
+        "// Target Architecture: Arm SVE (vector-length independent)\n"
+        "#include <float.h>\n#include <math.h>\n#include <stdbool.h>\n"
+        "#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n"
+        "#include <stdlib.h>\n#include <stdio.h>\n#include <arm_sve.h>\n"
+        "#define MAX(X,Y) ( X > Y ? X : Y)\n"
+        "#define MIN(X,Y) ( X < Y ? X : Y)\n"
+        "#define CLIP(X,L) ( MAX(MIN(X,L), -L) )\n\n";
+#else
     // --- 3. HEADER GENERATION ---
     auto now = std::chrono::system_clock::now();
     std::time_t now_c = std::chrono::system_clock::to_time_t(now);
@@ -365,6 +382,8 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
         "// RVV Optimized Math Helpers\n"
         "// rvv_exp_f32m1 from rvv_math.h is used for sigmoid vectorization\n\n";
 
+#endif
+
     // Add extracted #defines for dimensions (D0, D1, M, K, N, etc.)
     if (!Defines.empty()) {
         CleanHeader += Defines + "\n";
@@ -479,7 +498,18 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
     applySEWScalarTypeFix(Content, CodegenConfig::sew());
     std::string FinalContent = CleanHeader + Content;
 
+#ifdef C2VEC_TARGET_SVE
+    std::string sveCode = SVEGenerator::lowerLegacyCode(FinalContent);
+    // Pure arithmetic kernels need only ACLE. Add runtime support only when
+    // the emitted code actually calls a helper or needs an FP16 pointer macro.
+    static const std::regex supportCall(
+        R"(\b(c2sve_[A-Za-z0-9_]+|sve_[a-z0-9]+_f(16|32|64)|C2SVE_(CONST_)?F16_PTR)\s*\()");
+    if (std::regex_search(sveCode, supportCall))
+        sveCode = "#include \"sve_math.h\"\n" + sveCode;
+    return sveCode;
+#else
     return FinalContent;
+#endif
 }
 
 bool writeOutputToFile(const std::string& content, const std::string& outputPath) {

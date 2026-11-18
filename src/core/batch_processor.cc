@@ -72,7 +72,7 @@ int processBatchFolder(const std::string& inputFolder, const std::string& output
 
         int argc_temp = static_cast<int>(argv_temp.size());
 
-        static llvm::cl::OptionCategory Opts("c2rvv-tool");
+        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
         auto Parser = clang::tooling::CommonOptionsParser::create(argc_temp, const_cast<const char**>(argv_temp.data()), Opts, llvm::cl::OneOrMore);
         if (!Parser) {
             std::cerr << "  -> Failed to parse arguments" << std::endl;
@@ -142,7 +142,7 @@ int processBatchFiles(const std::vector<std::string>& files, const std::string& 
 
         int argc_temp = static_cast<int>(argv_temp.size());
 
-        static llvm::cl::OptionCategory Opts("c2rvv-tool");
+        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
         auto Parser = clang::tooling::CommonOptionsParser::create(argc_temp, const_cast<const char**>(argv_temp.data()), Opts, llvm::cl::OneOrMore);
         if (!Parser) {
             std::cerr << "  -> Failed to parse arguments" << std::endl;

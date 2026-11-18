@@ -2,7 +2,7 @@
 #define CONV_GENERATOR_H
 
 #include "deep_conv_generator.h"
-#include "../core/rvv_generator.h"
+#include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
 #include <map>
 #include <string>
@@ -12,7 +12,7 @@
 #include <regex>
 #include <cctype>
 
-class ConvGenerator : public RVVGenerator {
+class ConvGenerator : public VectorGenerator {
 private:
     struct ConvSemanticRoles {
         int batchIdx = -1, outChannelIdx = -1, outHeightIdx = -1, outWidthIdx = -1;

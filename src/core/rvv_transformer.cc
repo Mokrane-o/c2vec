@@ -3,7 +3,7 @@
 #include "utils/ast_analyzer.h"
 #include "core/pattern_detector.h"
 #include "generators/math/operations_generator.h"
-#include "generators/core/rvv_generator.h"
+#include "generators/core/vector_generator.h"
 #include "generators/activations/softmax_generator.h"
 #include "transformers/function_transformers.h"
 #include "core/generator_factory.h"

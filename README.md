@@ -1,6 +1,6 @@
 # c2rvv
 
-c2rvv is a Clang-based tool that automatically transforms C code into optimized RISC-V Vector (RVV) intrinsics code. It is designed as a component of the [onnx2c](https://github.com/kraiskil/onnx2c) project, which converts ONNX neural network models to efficient C code for embedded systems.
+c2vec is a Clang-based tool that transforms C code into RISC-V Vector (RVV) or Arm SVE intrinsics code, built as `c2rvv` or `c2sve`. It is designed as a component of the [onnx2c](https://github.com/kraiskil/onnx2c) project, which converts ONNX neural network models to efficient C code for embedded systems.
 
 ## Functionality
 
@@ -22,6 +22,71 @@ The tool uses pattern detection to identify computational kernels and generates 
 - Support for multiple operation types (matmul, conv, elementwise)
 - Integration with Clang toolchain for robust AST analysis
 - Command-line interface for easy integration into build systems
+
+## Build-time backend selection
+
+Choose the backend when configuring CMake. Both executables use the same AST
+analysis, operation detectors, factory, operation generators, filters, and output
+options. RVV remains the default.
+
+```bash
+# RISC-V Vector
+cmake -S . -B build-rvv -DVECTOR_BACKEND=RVV -DSEW=32 -DLMUL=1
+cmake --build build-rvv -j2
+./build-rvv/c2rvv input.c -o output_rvv.c -- -std=c11
+
+# Arm SVE
+cmake -S . -B build-sve -DVECTOR_BACKEND=SVE -DSEW=32 -DLMUL=1
+cmake --build build-sve -j2
+./build-sve/c2sve input.c -o output_sve.c -- -std=c11
+```
+
+There is no runtime `--target` option. Use separate build directories to keep
+both executables. The converter builds and runs on the host; compiling its
+output requires the corresponding target compiler.
+
+`MatMulGenerator` and the other operation generators inherit `VectorGenerator`,
+an alias selected at build time for `RVVGenerator` or `SVEGenerator`. The original
+RVV generator stays intact; SVE has its own independent support base. The SVE
+helpers emit native [Arm ACLE SVE intrinsics](https://arm-software.github.io/acle/main/acle.html#sve-intrinsics),
+including predicated loads/stores, multiply-accumulate, reductions, and
+vector-length-independent loops. The output boundary also lowers intrinsic
+strings still constructed directly by specialized generators and function
+transformers. Missing intrinsic mappings produce an error.
+
+The SVE build uses the same `SEW` choices (16, 32, 64) as RVV. Configure `LMUL=1`:
+SVE has no RVV-style register groups and gets its lane count at runtime. The
+RVV-specific doubled-LMUL convolution optimization uses the generic convolution
+path in the SVE build. Operation recognition and its existing limitations are
+shared between both builds.
+
+FP32/FP64 matmul emits ACLE intrinsics directly, including strided loads, and
+does not need a custom support header. Generated files include `sve_math.h`
+only when they use runtime helpers (for example, transcendental functions or
+FP16 support). That header is copied into the SVE build directory. For files
+that use it:
+
+```bash
+aarch64-linux-gnu-gcc -O2 -march=armv8-a+sve -I build-sve -c output_sve.c
+```
+
+Link with `-lm` when using mathematical helpers. SVE transcendental helpers
+(exp, sigmoid, SiLU, trigonometric functions, etc.) call scalar libm for active
+lanes; they do not yet provide RVV's vector approximations. Arithmetic and
+matrix kernels emit SVE directly; performance and floating-point rounding can
+differ between architectures.
+
+Run the shared-pipeline SVE regression test with:
+
+```bash
+python3 tests/sve/test_sve.py --tool ./build-sve/c2sve --rvv-tool ./build-rvv/c2rvv --clang clang-14
+```
+
+The test compiles against real Clang ACLE headers and compares generated matmul,
+convolution, arithmetic, activation, softmax, transpose, and slice kernels with
+scalar references using a portable lane model at 128-, 256-, 512-, and 2048-bit
+vector widths. It also checks operation filters and backend-specific output.
+The lane model does not replace execution or performance testing on SVE hardware.
 
 ## Installation of necessary compilers
 ```bash

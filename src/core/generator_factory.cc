@@ -18,7 +18,7 @@ GeneratorFactory& GeneratorFactory::getInstance() {
     return instance;
 }
 
-std::unique_ptr<RVVGenerator> GeneratorFactory::createGenerator(OperationType type) {
+std::unique_ptr<VectorGenerator> GeneratorFactory::createGenerator(OperationType type) {
     // FIXED
     switch (type) {
         case OperationType::GROUPED_CONV:

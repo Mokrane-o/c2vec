@@ -1,7 +1,7 @@
 #ifndef ELEMENTWISE_GENERATOR_H
 #define ELEMENTWISE_GENERATOR_H
 
-#include "../core/rvv_generator.h"
+#include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
 #include <map>
 #include <set>
@@ -15,7 +15,7 @@
 
 #include "../../utils/codegen_config.h"
 
-class ElementWiseGenerator : public RVVGenerator {
+class ElementWiseGenerator : public VectorGenerator {
 public:
     std::string generate(const OperationAnalysis &analysis,
                         const std::map<std::string, std::vector<std::string>> &arrayDims) override {

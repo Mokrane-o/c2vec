@@ -1,7 +1,7 @@
 #ifndef POOL_GENERATOR_H
 #define POOL_GENERATOR_H
 
-#include "../core/rvv_generator.h"
+#include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
 #include <map>
 #include <string>
@@ -10,7 +10,7 @@
 #include <cmath>
 #include <algorithm>
 
-class PoolGenerator : public RVVGenerator {
+class PoolGenerator : public VectorGenerator {
 public:
     std::string generate(const OperationAnalysis &analysis,
                         const std::map<std::string, std::vector<std::string>> &arrayDims) override {

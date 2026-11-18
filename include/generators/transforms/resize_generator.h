@@ -1,7 +1,7 @@
 #ifndef RESIZE_GENERATOR_H
 #define RESIZE_GENERATOR_H
 
-#include "../core/rvv_generator.h"
+#include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
 #include <map>
 #include <string>
@@ -9,7 +9,7 @@
 #include <sstream>
 #include <cmath>
 
-class ResizeGenerator : public RVVGenerator {
+class ResizeGenerator : public VectorGenerator {
 public:
     std::string generate(const OperationAnalysis &analysis,
                         const std::map<std::string, std::vector<std::string>> &arrayDims) override {

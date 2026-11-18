@@ -146,7 +146,7 @@ int main(int argc, const char **argv) {
         return processBatchFolder(inputFolderArg, outputFolderArg, adjustedArgc, adjustedArgv.data());
     } else if (multiFileBatchMode && outputPattern.find('%') != std::string::npos) {
         // Multi-file pattern mode
-        static llvm::cl::OptionCategory Opts("c2rvv-tool");
+        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
         auto ParserCheck = CommonOptionsParser::create(adjustedArgc, adjustedArgv.data(), Opts, llvm::cl::OneOrMore);
         if (!ParserCheck) return 1;
         
@@ -154,7 +154,7 @@ int main(int argc, const char **argv) {
         return processBatchFiles(sourceFiles, outputPattern, adjustedArgc, adjustedArgv.data());
     } else {
         // Single file mode
-        static llvm::cl::OptionCategory Opts("c2rvv-tool");
+        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
         auto Parser = CommonOptionsParser::create(adjustedArgc, adjustedArgv.data(), Opts);
         if (!Parser) return 1;
 
@@ -166,7 +166,7 @@ int main(int argc, const char **argv) {
                 fprintf(stderr, "Error: output path must be different from input path.\n");
                 fprintf(stderr, "Input : %s\n", sourceFiles.front().c_str());
                 fprintf(stderr, "Output: %s\n", OutputFile.getValue().c_str());
-                fprintf(stderr, "Use a different -o file (example: input_rvv.c).\n");
+                fprintf(stderr, "Use a different -o file (example: output.c).\n");
                 return 1;
             }
         }
