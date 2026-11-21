@@ -1,4 +1,5 @@
-build/
+build_sve/
+build_rvv/
 .compile_commands.json
 compile_commands.json
 .vscode/

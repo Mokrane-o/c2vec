@@ -1,4 +1,3 @@
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,13 +12,42 @@
 #define MODEL_NAME_STR STRINGIFY(MODEL_NAME)
 
 #define SCALAR_ENTRY CONCAT(MODEL_NAME, _scalar_entry)
-#define RVV_ENTRY    CONCAT(MODEL_NAME, _rvv_entry)
 
-// Entry points renamed by diagnosis.sh
+#ifndef RVV_ENTRY
+#define RVV_ENTRY CONCAT(MODEL_NAME, _rvv_entry)
+#endif
+
+#ifndef SVE_ENTRY
+#define SVE_ENTRY CONCAT(MODEL_NAME, _sve_entry)
+#endif
+
+#if defined(USE_RVV) || defined(RVV_BACKEND)
+#ifndef VEC_ENTRY
+#define VEC_ENTRY RVV_ENTRY
+#endif
+#ifndef VEC_LABEL
+#define VEC_LABEL "RVV (Vector)"
+#endif
+#ifndef VEC_SHORT_NAME
+#define VEC_SHORT_NAME "RVV"
+#endif
+#else
+#ifndef VEC_ENTRY
+#define VEC_ENTRY SVE_ENTRY
+#endif
+#ifndef VEC_LABEL
+#define VEC_LABEL "SVE (Vector)"
+#endif
+#ifndef VEC_SHORT_NAME
+#define VEC_SHORT_NAME "SVE"
+#endif
+#endif
+
+// Entry points renamed by test/diagnosis scripts
 extern void SCALAR_ENTRY(const float input[1][32][32][3],
                          float output[1][10]);
 
-extern void RVV_ENTRY(const float input[1][32][32][3],
+extern void VEC_ENTRY(const float input[1][32][32][3],
                       float output[1][10]);
 
 static int load_classes(const char *path, char classes[10][64]) {
@@ -82,7 +110,7 @@ int main(int argc, char **argv) {
     float input[1][32][32][3] = {{{{0}}}};
 
     float scalar_output[1][10] = {{0}};
-    float rvv_output[1][10] = {{0}};
+    float vec_output[1][10] = {{0}};
 
     int count = load_classes(csv, classes);
 
@@ -94,32 +122,32 @@ int main(int argc, char **argv) {
     }
 
     printf("========================================\n");
-    printf("Running Comparison for: %s\n", MODEL_NAME_STR);
+    printf("Running Comparison for: %s (%s)\n", MODEL_NAME_STR, VEC_SHORT_NAME);
     printf("Input Shape: [1, 32, 32, 3] (NHWC)\n");
     printf("========================================\n");
 
-    // Execute scalar and RVV implementations
+    // Execute scalar and vectorized implementations
     SCALAR_ENTRY(input, scalar_output);
-    RVV_ENTRY(input, rvv_output);
+    VEC_ENTRY(input, vec_output);
 
     report("C (Scalar)", scalar_output, classes);
     printf("\n");
-    report("RVV (Vector)", rvv_output, classes);
+    report(VEC_LABEL, vec_output, classes);
 
     // Numerical verification
     float max_diff = 0.0f;
 
     for (int i = 0; i < 10; ++i) {
         float diff = fabsf(scalar_output[0][i] -
-                           rvv_output[0][i]);
+                           vec_output[0][i]);
 
         if (diff > max_diff)
             max_diff = diff;
     }
 
     printf("----------------------------------------\n");
-    printf("Max absolute difference (Scalar vs RVV): %.6f\n",
-           max_diff);
+    printf("Max absolute difference (Scalar vs %s): %.6f\n",
+           VEC_SHORT_NAME, max_diff);
     printf("========================================\n");
 
     return 0;
