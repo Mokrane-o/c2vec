@@ -5,6 +5,9 @@ from pathlib import Path
 # Root folder of your repository
 REPO_ROOT = Path("/home/humble/onnx2c/c2rvv")
 
+# Folder where output markdown files will be saved (current working directory)
+OUTPUT_DIR = Path.cwd()
+
 # Source folders and their output markdown files
 FOLDERS = {
     "src": REPO_ROOT / "src",
@@ -57,7 +60,7 @@ def create_markdown(folder_name, folder_path):
 
     files = collect_files(folder_path)
 
-    output_file = REPO_ROOT / Path(f"{folder_name}.md")
+    output_file = OUTPUT_DIR / Path(f"{folder_name}.md")
 
     print(f"\nCreating {output_file}")
     print(f"Found {len(files)} files")
