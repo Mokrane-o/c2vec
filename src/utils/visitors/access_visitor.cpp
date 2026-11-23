@@ -10,6 +10,72 @@
 
 using namespace clang;
 
+namespace {
+
+std::optional<int64_t> integerConstant(const Expr *expr, ASTContext &context) {
+    Expr::EvalResult result;
+    if (!expr->getType()->isIntegerType() || !expr->EvaluateAsInt(result, context) ||
+        result.Val.getInt().getMinSignedBits() > 64) {
+        return std::nullopt;
+    }
+    return result.Val.getInt().getExtValue();
+}
+
+bool collectAffineIndex(const Expr *expr, ASTContext &context, int64_t scale,
+                        LoopPatternAnalysis::AffineIndex &index, bool expandAlias = true) {
+    if (const auto value = integerConstant(expr, context)) {
+        int64_t term;
+        return !__builtin_mul_overflow(scale, *value, &term) &&
+               !__builtin_add_overflow(index.offset, term, &index.offset);
+    }
+
+    expr = expr->IgnoreParens();
+    if (!expr->getType()->isSignedIntegerType()) return false;
+    if (const auto *cast = dyn_cast<ImplicitCastExpr>(expr)) {
+        if (cast->getCastKind() != CK_LValueToRValue) return false;
+        return collectAffineIndex(cast->getSubExpr(), context, scale, index, expandAlias);
+    }
+    if (const auto *ref = dyn_cast<DeclRefExpr>(expr)) {
+        const auto *var = dyn_cast<VarDecl>(ref->getDecl());
+        if (!var || var->getType().isVolatileQualified()) return false;
+        if (expandAlias && var->isLocalVarDecl() && var->getType().isConstQualified() && var->hasInit()) {
+            return collectAffineIndex(var->getInit(), context, scale, index, false);
+        }
+        const auto name = var->getNameAsString();
+        auto &coefficient = index.coefficients[name];
+        if (__builtin_add_overflow(coefficient, scale, &coefficient)) return false;
+        if (coefficient == 0) index.coefficients.erase(name);
+        return true;
+    }
+
+    const auto *op = dyn_cast<BinaryOperator>(expr);
+    if (!op) return false;
+    const Expr *lhs = op->getLHS(), *rhs = op->getRHS();
+    switch (op->getOpcode()) {
+    case BO_Add:
+    case BO_Sub: {
+        int64_t rhsScale = scale;
+        if (op->getOpcode() == BO_Sub && __builtin_sub_overflow(int64_t{0}, scale, &rhsScale)) return false;
+        return collectAffineIndex(lhs, context, scale, index, expandAlias) &&
+               collectAffineIndex(rhs, context, rhsScale, index, expandAlias);
+    }
+    case BO_Mul: {
+        auto factor = integerConstant(lhs, context);
+        if (!factor) {
+            std::swap(lhs, rhs);
+            factor = integerConstant(lhs, context);
+        }
+        int64_t scaled;
+        return factor && !__builtin_mul_overflow(scale, *factor, &scaled) &&
+               collectAffineIndex(rhs, context, scaled, index, expandAlias);
+    }
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
 std::string getSourceText(SourceRange Range, const SourceManager &SM, const LangOptions &LangOpts) {
     return Lexer::getSourceText(CharSourceRange::getTokenRange(Range), SM, LangOpts, 0).str();
 }
@@ -98,6 +164,7 @@ void ArrayAccessVisitor::analyzeExpression(Expr *E, bool isWrite) {
     Expr *Base = E;
     std::vector<std::string> indices;
     std::vector<std::map<std::string,std::string>> coeffMaps;
+    std::vector<std::optional<LoopPatternAnalysis::AffineIndex>> affineIndices;
     
     while (true) {
         if (auto *ASE = dyn_cast<ArraySubscriptExpr>(Base)) {
@@ -105,6 +172,12 @@ void ArrayAccessVisitor::analyzeExpression(Expr *E, bool isWrite) {
             Expr *idxExpr = ASE->getIdx()->IgnoreParenImpCasts();
             std::string idxText = getSourceText(idxExpr->getSourceRange(), SM, Context->getLangOpts());
             indices.insert(indices.begin(), idxText);
+            LoopPatternAnalysis::AffineIndex affine;
+            if (collectAffineIndex(ASE->getIdx(), *Context, 1, affine)) {
+                affineIndices.insert(affineIndices.begin(), std::move(affine));
+            } else {
+                affineIndices.insert(affineIndices.begin(), std::nullopt);
+            }
             // Compute variable coefficients for this index expression
             std::map<std::string,std::string> coeffs;
             auto addCoeff = [&](const std::string& key, long long delta) {
@@ -225,11 +298,15 @@ void ArrayAccessVisitor::analyzeExpression(Expr *E, bool isWrite) {
         access.arrayName = name;
         access.indexExpressions = indices;
         access.indexCoeffs = coeffMaps;
+        access.affineIndices = std::move(affineIndices);
         access.isWrite = isWrite;
         
         bool exists = false;
-        for(const auto &a : accesses) {
+        for(auto &a : accesses) {
             if (a.arrayName == access.arrayName && a.isWrite == isWrite && a.indexExpressions == indices) {
+                for (size_t i = 0; i < a.affineIndices.size(); ++i) {
+                    if (a.affineIndices[i] != access.affineIndices[i]) a.affineIndices[i].reset();
+                }
                 exists = true;
                 break;
             }

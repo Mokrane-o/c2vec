@@ -3,15 +3,24 @@
 
 #include "clang/AST/AST.h"
 #include "clang/Rewrite/Core/Rewriter.h"
+#include <cstdint>
 #include <vector>
 #include <string>
 #include <map>
+#include <optional>
 
 using namespace clang;
 
 std::string getSourceText(SourceRange Range, const SourceManager &SM, const LangOptions &LangOpts);
 
 struct LoopPatternAnalysis {
+    struct AffineIndex {
+        std::map<std::string, int64_t> coefficients;
+        int64_t offset = 0;
+
+        bool operator==(const AffineIndex&) const = default;
+    };
+
     struct MemoryAccess {
         std::string arrayName;
         std::vector<std::string> indexExpressions;
@@ -19,6 +28,8 @@ struct LoopPatternAnalysis {
         // Per-index maps of variable -> coefficient (as string). Example: for index "k * 5 + j",
         // coeffs[0]["k"] = "5", coeffs[0]["j"] = "1".
         std::vector<std::map<std::string, std::string>> indexCoeffs;
+        // Present only when the AST subscript can be expressed as a linear sum plus an offset.
+        std::vector<std::optional<AffineIndex>> affineIndices;
     };
     struct LoopInfo {
         std::string var;

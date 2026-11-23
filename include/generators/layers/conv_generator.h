@@ -4,6 +4,7 @@
 #include "deep_conv_generator.h"
 #include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
+#include "../../matchers/DetectorUtils.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <regex>
 #include <cctype>
+#include <limits>
 
 class ConvGenerator : public VectorGenerator {
 private:
@@ -22,7 +24,9 @@ private:
     ConvSemanticRoles detectLoopSemantics(const LoopPatternAnalysis &la, const std::string &outArray, const std::string &weightArray) {
         ConvSemanticRoles roles;
         auto findIdx = [&](const std::string &expr) {
-            for (size_t i = 0; i < la.nest.size(); i++) if (expr.find(la.nest[i].var) != std::string::npos) return (int)i;
+            for (size_t i = 0; i < la.nest.size(); i++) {
+                if (!la.nest[i].var.empty() && DetectorUtils::isVarPresent(expr, la.nest[i].var)) return (int)i;
+            }
             return -1;
         };
         for (const auto& acc : la.memoryAccesses) {
@@ -63,6 +67,39 @@ private:
             }
         }
         return roles;
+    }
+
+    struct SpatialIndex {
+        int64_t stride, padding, dilation;
+
+        bool operator==(const SpatialIndex&) const = default;
+    };
+
+    static std::optional<SpatialIndex> inferSpatialIndex(const LoopPatternAnalysis &analysis,
+            const std::string &input, size_t dim, int outputLoop, int kernelLoop) {
+        if (outputLoop < 0 || kernelLoop < 0 || outputLoop == kernelLoop) return std::nullopt;
+
+        const auto &outputVar = analysis.nest[outputLoop].var;
+        const auto &kernelVar = analysis.nest[kernelLoop].var;
+        constexpr int64_t limit = std::numeric_limits<int32_t>::max();
+        std::optional<SpatialIndex> result;
+        for (const auto &access : analysis.memoryAccesses) {
+            if (access.isWrite || access.arrayName != input) continue;
+            if (access.affineIndices.size() != 4 || !access.affineIndices[dim]) return std::nullopt;
+            const auto &index = *access.affineIndices[dim];
+            const auto stride = index.coefficients.find(outputVar);
+            const auto dilation = index.coefficients.find(kernelVar);
+            if (index.coefficients.size() != 2 || stride == index.coefficients.end() ||
+                dilation == index.coefficients.end() || stride->second <= 0 || stride->second > limit ||
+                dilation->second <= 0 || dilation->second > limit || index.offset > 0 || index.offset < -limit) {
+                return std::nullopt;
+            }
+
+            const SpatialIndex spatial{stride->second, -index.offset, dilation->second};
+            if (result && *result != spatial) return std::nullopt;
+            result = spatial;
+        }
+        return result;
     }
 
     void inferMacros(const std::string& bound, const std::string& val, std::string& macro, const std::string& prefix) {
@@ -283,18 +320,14 @@ public:
                         ? std::string::npos : strideEnd - strideStart));
                 if (!detectedStride.empty()) strideOut = detectedStride;
             }
-            if (initValue == "0") {
-                if (outputLoop.step.find("o0++") != std::string::npos ||
-                    outputLoop.step.find("o1++") != std::string::npos) {
-                    return std::string("0");
-                }
-            }
-            if (initValue.size() > 1 && initValue[0] == '-' &&
-                std::all_of(initValue.begin() + 1, initValue.end(), [](unsigned char ch) {
-                    return std::isdigit(ch);
-                })) {
-                if (outputLoop.step.find("o0++") != std::string::npos ||
-                    outputLoop.step.find("o1++") != std::string::npos) {
+            // A zero-based output counter says nothing about input padding.
+            // Only use this initializer when the analyzer selected the input alias.
+            if (outputLoop.var != outputLoopVar) {
+                if (initValue == "0") return initValue;
+                if (initValue.size() > 1 && initValue[0] == '-' &&
+                    std::all_of(initValue.begin() + 1, initValue.end(), [](unsigned char ch) {
+                        return std::isdigit(ch);
+                    })) {
                     return initValue.substr(1);
                 }
             }
@@ -406,6 +439,21 @@ public:
         std::string dY = analysis.dilationH.empty() || analysis.dilationH == "UNSET" ? "1" : analysis.dilationH;
         std::string dX = analysis.dilationW.empty() || analysis.dilationW == "UNSET" ? "1" : analysis.dilationW;
 
+        // An input subscript determines the leading padding even when the output
+        // shape also fits a different stride or trailing padding.
+        const auto spatialH = inferSpatialIndex(analysis.loopAnalysis, in, 2, r.outHeightIdx, r.kernelHeightIdx);
+        const auto spatialW = inferSpatialIndex(analysis.loopAnalysis, in, 3, r.outWidthIdx, r.kernelWidthIdx);
+        if (spatialH) {
+            sY = std::to_string(spatialH->stride);
+            pT = std::to_string(spatialH->padding);
+            dY = std::to_string(spatialH->dilation);
+        }
+        if (spatialW) {
+            sX = std::to_string(spatialW->stride);
+            pL = std::to_string(spatialW->padding);
+            dX = std::to_string(spatialW->dilation);
+        }
+
         auto buildOutputDimExpr = [&](const std::string& inDim,
                                       const std::string& kernelDim,
                                       const std::string& stride,
@@ -420,8 +468,8 @@ public:
             outW = buildOutputDimExpr(inW, k1B, sX, pL, dX);
         }
 
-        inferStridePadFromDims(inH, outH, k0B, sY, pT);
-        inferStridePadFromDims(inW, outW, k1B, sX, pL);
+        if (!spatialH) inferStridePadFromDims(inH, outH, k0B, sY, pT);
+        if (!spatialW) inferStridePadFromDims(inW, outW, k1B, sX, pL);
 
         const bool strideHeavyPath = (sX != "1" || sY != "1" || dX != "1" || dY != "1");
         applyLmulHeuristic(outW, strideHeavyPath);
