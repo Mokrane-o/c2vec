@@ -130,6 +130,16 @@ add_executable(stride_detector tools/general_stride_detector.cc)
 target_link_libraries(stride_detector PRIVATE clang-cpp LLVM)
 
 include(CTest)
+if(BUILD_TESTING AND VECTOR_BACKEND STREQUAL "RVV" AND SEW STREQUAL "16")
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    find_program(RVV_TEST_CLANG NAMES clang-14 clang)
+    if(Python3_Interpreter_FOUND AND RVV_TEST_CLANG)
+        add_test(NAME rvv_fp16_copy_sizes
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/rvv/test_fp16_copy_sizes.py
+                --tool $<TARGET_FILE:${CONVERTER_TARGET}> --clang ${RVV_TEST_CLANG})
+    endif()
+endif()
+
 if(BUILD_TESTING AND VECTOR_BACKEND STREQUAL "SVE")
     add_executable(sve_generator_probe tests/sve/generator_probe.cc src/codegen_config.cc)
     target_link_libraries(sve_generator_probe PRIVATE LLVM)

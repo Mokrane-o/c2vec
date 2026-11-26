@@ -17,6 +17,9 @@
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
 
 extern llvm::cl::opt<std::string> OutputFile;
 extern llvm::cl::opt<std::string> OutputFolder;
@@ -125,6 +128,147 @@ void applySEWScalarTypeFix(std::string &content, const std::string &sew) {
 
     std::regex castRegex(R"(\((?:\s*)float\s*\*\))");
     content = std::regex_replace(content, castRegex, "(" + scalarType + " *)");
+
+    std::regex floatSizeofRegex(R"(sizeof\s*\(\s*float\s*\))");
+    content = std::regex_replace(content, floatSizeofRegex, "sizeof(" + scalarType + ")");
+}
+
+struct FloatEntryParam {
+    std::string name;
+    std::vector<std::string> dimensions;
+    bool isConst;
+};
+
+std::string preserveFloatEntryAbiForFp16(std::string &content) {
+    const std::regex entryRegex(R"(\bvoid\s+entry\s*\(([^)]*)\)\s*\{)");
+    std::smatch entryMatch;
+    if (!std::regex_search(content, entryMatch, entryRegex)) {
+        return {};
+    }
+
+    const std::string paramText = entryMatch[1].str();
+    std::vector<std::string> declarations;
+    size_t start = 0;
+    int bracketDepth = 0;
+    for (size_t i = 0; i <= paramText.size(); ++i) {
+        if (i < paramText.size() && paramText[i] == '[') ++bracketDepth;
+        if (i < paramText.size() && paramText[i] == ']') --bracketDepth;
+        if (i == paramText.size() || (paramText[i] == ',' && bracketDepth == 0)) {
+            declarations.push_back(paramText.substr(start, i - start));
+            start = i + 1;
+        }
+    }
+
+    if (paramText.find("float") == std::string::npos) {
+        return {};
+    }
+
+    const std::regex arrayParamRegex(
+        R"(^\s*(const\s+)?float\s+([A-Za-z_][A-Za-z0-9_]*)((?:\s*\[\s*[^\]]+\s*\])+)\s*$)");
+    const std::regex dimensionRegex(R"(\[\s*([^\]]+?)\s*\])");
+    std::vector<FloatEntryParam> params;
+    bool hasInput = false;
+    bool hasOutput = false;
+
+    for (const auto &declaration : declarations) {
+        std::smatch paramMatch;
+        if (!std::regex_match(declaration, paramMatch, arrayParamRegex)) {
+            throw std::runtime_error(
+                "FP16 conversion cannot preserve the float entry ABI for non-fixed-size float parameters");
+        }
+
+        FloatEntryParam param;
+        param.name = paramMatch[2].str();
+        param.isConst = paramMatch[1].matched;
+        for (std::sregex_iterator it(paramMatch[3].first, paramMatch[3].second, dimensionRegex), end; it != end; ++it) {
+            param.dimensions.push_back((*it)[1].str());
+        }
+        if (param.dimensions.empty()) {
+            throw std::runtime_error("FP16 conversion requires fixed-size entry tensor dimensions");
+        }
+        hasInput |= param.isConst;
+        hasOutput |= !param.isConst;
+        params.push_back(std::move(param));
+    }
+
+    if (!hasInput || !hasOutput) {
+        throw std::runtime_error("FP16 float entry ABI requires at least one input and one output tensor");
+    }
+
+    content.replace(
+        static_cast<size_t>(entryMatch.position()),
+        static_cast<size_t>(entryMatch.length()),
+        "static void c2rvv_entry_fp16(" + paramText + ") {");
+
+    std::ostringstream wrapper;
+    wrapper << "\nvoid entry(" << paramText << ") {\n";
+    for (size_t i = 0; i < params.size(); ++i) {
+        const auto &param = params[i];
+        wrapper << "    const size_t c2rvv_count_" << i << " = ";
+        for (size_t dim = 0; dim < param.dimensions.size(); ++dim) {
+            if (dim != 0) wrapper << " * ";
+            wrapper << "(size_t)(" << param.dimensions[dim] << ")";
+        }
+        wrapper << ";\n";
+        wrapper << "    _Float16 *c2rvv_buffer_" << i
+                << " = (_Float16 *)malloc(c2rvv_count_" << i << " * sizeof(_Float16));\n";
+    }
+    wrapper << "    if (";
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (i != 0) wrapper << " || ";
+        wrapper << "c2rvv_buffer_" << i << " == NULL";
+    }
+    wrapper << ") {\n"
+            << "        fprintf(stderr, \"c2rvv: unable to allocate FP16 entry buffers\\n\");\n";
+    for (size_t i = 0; i < params.size(); ++i) {
+        wrapper << "        free(c2rvv_buffer_" << i << ");\n";
+    }
+    wrapper << "        return;\n"
+            << "    }\n";
+
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (!params[i].isConst) continue;
+        wrapper << "    {\n"
+                << "        const float *c2rvv_src_" << i << " = (const float *)" << params[i].name << ";\n"
+                << "        for (size_t i = 0; i < c2rvv_count_" << i << "; ++i) {\n"
+                << "            c2rvv_buffer_" << i << "[i] = (_Float16)c2rvv_src_" << i << "[i];\n"
+                << "        }\n"
+                << "    }\n";
+    }
+
+    wrapper << "    c2rvv_entry_fp16(";
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (i != 0) wrapper << ", ";
+        const auto &param = params[i];
+        wrapper << "(";
+        if (param.isConst) wrapper << "const ";
+        wrapper << "_Float16 ";
+        if (param.dimensions.size() == 1) {
+            wrapper << "*";
+        } else {
+            wrapper << "(*)";
+            for (size_t dim = 1; dim < param.dimensions.size(); ++dim) {
+                wrapper << "[" << param.dimensions[dim] << "]";
+            }
+        }
+        wrapper << ")c2rvv_buffer_" << i;
+    }
+    wrapper << ");\n";
+
+    for (size_t i = 0; i < params.size(); ++i) {
+        if (params[i].isConst) continue;
+        wrapper << "    {\n"
+                << "        float *c2rvv_dst_" << i << " = (float *)" << params[i].name << ";\n"
+                << "        for (size_t i = 0; i < c2rvv_count_" << i << "; ++i) {\n"
+                << "            c2rvv_dst_" << i << "[i] = (float)c2rvv_buffer_" << i << "[i];\n"
+                << "        }\n"
+                << "    }\n";
+    }
+    for (size_t i = 0; i < params.size(); ++i) {
+        wrapper << "    free(c2rvv_buffer_" << i << ");\n";
+    }
+    wrapper << "}\n";
+    return wrapper.str();
 }
 
 } // namespace
@@ -495,7 +639,14 @@ std::string processAndFormatOutput(clang::Rewriter &TheRewriter, clang::Compiler
     }
     }
 
+    std::string fp16EntryWrapper;
+#ifndef C2VEC_TARGET_SVE
+    if (CodegenConfig::sew() == "16") {
+        fp16EntryWrapper = preserveFloatEntryAbiForFp16(Content);
+    }
+#endif
     applySEWScalarTypeFix(Content, CodegenConfig::sew());
+    Content += fp16EntryWrapper;
     std::string FinalContent = CleanHeader + Content;
 
 #ifdef C2VEC_TARGET_SVE
