@@ -77,19 +77,21 @@ set(SOURCES
 )
 
 if(VECTOR_BACKEND STREQUAL "RVV")
-# Build the rvv_math_generator
-add_executable(rvv_math_generator src/rvv_math_generator.cc)
-target_include_directories(rvv_math_generator PRIVATE include)
+    # Build the rvv_math_generator
+    add_executable(rvv_math_generator src/rvv_math_generator.cc)
+    target_include_directories(rvv_math_generator PRIVATE include)
 
-# Generate rvv_math.h
-add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/include/utils/rvv_math.h
-    COMMAND rvv_math_generator --sew ${SEW} --lmul ${LMUL} > ${CMAKE_CURRENT_SOURCE_DIR}/include/utils/rvv_math.h
-    DEPENDS rvv_math_generator
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-)
+    # Generate rvv_math.h in the build directory
+    set(RVV_MATH_HEADER "${CMAKE_BINARY_DIR}/rvv_math.h")
+    add_custom_command(
+        OUTPUT "${RVV_MATH_HEADER}"
+        COMMAND rvv_math_generator --sew ${SEW} --lmul ${LMUL} > "${RVV_MATH_HEADER}"
+        DEPENDS rvv_math_generator
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        VERBATIM
+    )
 
-add_custom_target(generate_rvv_math DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/include/utils/rvv_math.h)
+    add_custom_target(generate_rvv_math DEPENDS "${RVV_MATH_HEADER}")
 endif()
 
 configure_file(include/utils/sve_math.h ${CMAKE_BINARY_DIR}/sve_math.h COPYONLY)
@@ -100,6 +102,7 @@ target_compile_definitions(${CONVERTER_TARGET} PRIVATE C2VEC_TOOL_NAME="${CONVER
 
 # Ensure rvv_math.h is generated before building c2rvv
 if(VECTOR_BACKEND STREQUAL "RVV")
+    target_include_directories(${CONVERTER_TARGET} PRIVATE "${CMAKE_BINARY_DIR}")
     add_dependencies(${CONVERTER_TARGET} generate_rvv_math)
 endif()
 
