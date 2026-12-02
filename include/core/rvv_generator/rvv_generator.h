@@ -167,13 +167,17 @@ protected:
 
     bool hasIndexVar(const std::string& idxStr, const std::string& var) {
         if (var.empty()) return false;
-        // Check if var appears as a whole word (not substring)
-        size_t pos = idxStr.find(var);
-        if (pos == std::string::npos) return false;
-        // Check boundaries
-        bool startOk = (pos == 0 || !isalnum(idxStr[pos-1]));
-        bool endOk = (pos + var.size() == idxStr.size() || !isalnum(idxStr[pos + var.size()]));
-        return startOk && endOk;
+        size_t pos = 0;
+        while ((pos = idxStr.find(var, pos)) != std::string::npos) {
+            const size_t end = pos + var.size();
+            const bool startOk = pos == 0 ||
+                !(std::isalnum(static_cast<unsigned char>(idxStr[pos - 1])) || idxStr[pos - 1] == '_');
+            const bool endOk = end == idxStr.size() ||
+                !(std::isalnum(static_cast<unsigned char>(idxStr[end])) || idxStr[end] == '_');
+            if (startOk && endOk) return true;
+            ++pos;
+        }
+        return false;
     }
 
     // --- Helper Utilities ---

@@ -5,6 +5,7 @@
 #include "clang/Rewrite/Core/Rewriter.h"
 #include "clang/AST/Type.h"
 #include "clang/AST/ASTContext.h"
+#include "utils/codegen_config.h"
 #include <llvm/Support/Casting.h>
 #include <vector>
 #include <string>
@@ -438,25 +439,13 @@ private:
 
 class SigmoidFunctionTransformer : public clang::ast_matchers::MatchFinder::MatchCallback {
 public:
-    explicit SigmoidFunctionTransformer(clang::Rewriter &R) : TheRewriter(R) {
-        std::cout << "DEBUG: SigmoidFunctionTransformer constructor called" << std::endl;
-    }
+    explicit SigmoidFunctionTransformer(clang::Rewriter &R) : TheRewriter(R) {}
 
     void run(const clang::ast_matchers::MatchFinder::MatchResult &Result) override {
-        std::cout << "DEBUG: SigmoidFunctionTransformer::run called" << std::endl;
         const auto *FD = Result.Nodes.getNodeAs<clang::FunctionDecl>("mySigmoidFunc");
-        std::cout << "DEBUG: FD = " << (FD ? "not null" : "null") << std::endl;
-        if (!FD) {
-            std::cout << "DEBUG: No function decl found" << std::endl;
-            return;
-        }
-        if (!FD->hasBody()) {
-            std::cout << "DEBUG: Function has no body" << std::endl;
-            return;
-        }
+        if (!FD || !FD->hasBody()) return;
 
         std::string FuncName = FD->getNameAsString();
-        std::cout << "DEBUG: SigmoidFunctionTransformer called for function: " << FuncName << std::endl;
         bool isSiLU = (FuncName.find("SiLU") != std::string::npos);
         
         auto Params = FD->parameters();

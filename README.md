@@ -161,6 +161,9 @@ grep -E 'SEW|LMUL|RVV' /home/humble/onnx2c/c2rvv/build/CMakeCache.txt
 c2rvv input.c -o output.c
 ```
 
+Pass `--verbose` to print conversion progress and status messages. When no
+output file is specified, generated C is still written to stdout.
+
 ```bash
 ./c2rvv ../.samples/c_codes/*.c -o ../.samples/rvv_codes/%_rvv.c
 ```

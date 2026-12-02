@@ -13,7 +13,7 @@ public:
     std::string generate(const OperationAnalysis &analysis,
                         const std::map<std::string, std::vector<std::string>> &arrayDims) override {
         if (analysis.inputArrays.empty() || analysis.outputArray.empty()) {
-            return "// Error: Transpose operation missing input/output arrays\n";
+            return "";
         }
 
         const std::string input = analysis.inputArrays[0];
@@ -21,7 +21,7 @@ public:
         const auto &nest = analysis.loopAnalysis.nest;
 
         if (nest.empty()) {
-            return "// Error: Transpose operation has no loop nest\n";
+            return "";
         }
 
         const auto *inAcc = findAccess(analysis, input, false);
@@ -216,7 +216,7 @@ private:
     std::string generateScalarFallback(const OperationAnalysis &analysis) {
         const auto &nest = analysis.loopAnalysis.nest;
         if (analysis.inputArrays.empty() || analysis.outputArray.empty() || nest.empty()) {
-            return "// Error: cannot generate scalar fallback for transpose\n";
+            return "";
         }
 
         const std::string input = analysis.inputArrays[0];

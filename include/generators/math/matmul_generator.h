@@ -21,31 +21,12 @@ public:
         
         std::stringstream ss;
         std::string out = analysis.outputArray;
-        // Prefer to discover input arrays by matching their index expressions
-        auto findArrayByIndexVars = [&](const std::vector<std::string>& vars) {
-            for (const auto &acc : analysis.loopAnalysis.memoryAccesses) {
-                if (acc.isWrite) continue;
-                if (acc.arrayName.empty()) continue;
-                // Only consider arrays that are known in arrayDims or have a recorded data type
-                bool knownArray = (arrayDims.find(acc.arrayName) != arrayDims.end()) || (analysis.arrayDataTypes.find(acc.arrayName) != analysis.arrayDataTypes.end()) || (acc.arrayName == out);
-                if (!knownArray) continue;
-                bool allFound = true;
-                for (const auto &v : vars) {
-                    bool found = false;
-                    for (const auto &idx : acc.indexExpressions) {
-                        if (DetectorUtils::isVarPresent(idx, v)) { found = true; break; }
-                    }
-                    if (!found) { allFound = false; break; }
-                }
-                if (allFound) return acc.arrayName;
-            }
-            return std::string();
-        };
-
-        std::string A;
-        std::string B;
+        std::string A = analysis.matmulA;
+        std::string B = analysis.matmulB;
         std::string C = "";
-        // Try to find A and B from typical index patterns once loop vars known
+        if (A.empty() && !analysis.inputArrays.empty()) A = analysis.inputArrays[0];
+        if (B.empty() && analysis.inputArrays.size() > 1) B = analysis.inputArrays[1];
+        if (A.empty() || B.empty() || out.empty() || A == B) return "";
 
         const auto& nest = analysis.loopAnalysis.nest;
         size_t nSize = nest.size();
@@ -56,44 +37,47 @@ public:
         if (nSize < 3) {
             return "";
         }
-        
-        // Identify compute loops: last three loops are typically (..., row, col, reduction)
-        // But be flexible - the reduction loop is the innermost one that appears in both input accesses
-        size_t reductionLoopIdx = nSize - 1; // Assume innermost is reduction
-        size_t rowLoopIdx = nSize - 3;
-        size_t colLoopIdx = nSize - 2;
-        
-        // Try to detect the reduction loop by finding which loop variable appears in both A and B accesses
-        // but NOT in the output access
+
+        size_t reductionLoopIdx = nSize;
+        size_t rowLoopIdx = nSize;
+        size_t colLoopIdx = nSize;
+        std::vector<size_t> batchLoopIndices;
         for (size_t i = 0; i < nSize; ++i) {
-            std::string var = nest[i].var;
+            const std::string& var = nest[i].var;
             bool inA = false, inB = false, inOut = false;
             for (const auto& acc : analysis.loopAnalysis.memoryAccesses) {
                 if (acc.arrayName == A && !acc.isWrite) {
                     for (const auto& idx : acc.indexExpressions) {
-                        if (idx.find(var) != std::string::npos) inA = true;
+                        if (DetectorUtils::isVarPresent(idx, var)) inA = true;
                     }
                 }
                 if (acc.arrayName == B && !acc.isWrite) {
                     for (const auto& idx : acc.indexExpressions) {
-                        if (idx.find(var) != std::string::npos) inB = true;
+                        if (DetectorUtils::isVarPresent(idx, var)) inB = true;
                     }
                 }
                 if (acc.arrayName == out && acc.isWrite) {
                     for (const auto& idx : acc.indexExpressions) {
-                        if (idx.find(var) != std::string::npos) inOut = true;
+                        if (DetectorUtils::isVarPresent(idx, var)) inOut = true;
                     }
                 }
             }
-            if (inA && inB && !inOut) {
+            if (inA && inB && !inOut && reductionLoopIdx == nSize) {
                 reductionLoopIdx = i;
-                // Assume the loops before reduction are batch/outer, and the two before that are row/col
-                if (i >= 2) {
-                    rowLoopIdx = i - 2;
-                    colLoopIdx = i - 1;
-                }
-                break;
+            } else if (inA && !inB && inOut && rowLoopIdx == nSize) {
+                rowLoopIdx = i;
+            } else if (!inA && inB && inOut && colLoopIdx == nSize) {
+                colLoopIdx = i;
+            } else if (inA && inB && inOut) {
+                batchLoopIndices.push_back(i);
+            } else {
+                return "";
             }
+        }
+
+        if (reductionLoopIdx == nSize || rowLoopIdx == nSize || colLoopIdx == nSize ||
+            reductionLoopIdx == rowLoopIdx || reductionLoopIdx == colLoopIdx || rowLoopIdx == colLoopIdx) {
+            return "";
         }
         
         std::string iVar = nest[rowLoopIdx].var;
@@ -103,12 +87,6 @@ public:
         std::string jB = nest[colLoopIdx].bound.empty() ? "N" : nest[colLoopIdx].bound;
         std::string kB = nest[reductionLoopIdx].bound.empty() ? "K" : nest[reductionLoopIdx].bound;
 
-        // Discover A (i,k) and B (k,j) by index variable patterns if not provided
-        if (A.empty()) A = findArrayByIndexVars({iVar, kVar});
-        if (B.empty()) B = findArrayByIndexVars({kVar, jVar});
-        // Fallback to analysis.inputArrays if still missing
-        if (A.empty() && analysis.inputArrays.size() > 0) A = analysis.inputArrays[0];
-        if (B.empty() && analysis.inputArrays.size() > 1) B = analysis.inputArrays[1];
         if (!analysis.matmulC.empty()) {
             C = analysis.matmulC;
         } else {
@@ -234,15 +212,14 @@ public:
             return generateVsse(baseExpr, strideVal + " * " + std::to_string(m_type_info.element_size), valueExpr, "vl");
         };
 
-        // Generate batch/outer loops (all loops except the 3 compute loops)
-        size_t numBatchLoops = (reductionLoopIdx >= 2) ? reductionLoopIdx - 2 : 0;
-        for (size_t i = 0; i < numBatchLoops; ++i) {
-            loop(ss, d++, nest[i].var, nest[i].bound);
+        // Generate batch loops, then the row, column, and reduction loops.
+        for (size_t loopIdx : batchLoopIndices) {
+            loop(ss, d++, nest[loopIdx].var, nest[loopIdx].bound);
         }
 
         std::set<std::string> declaredLoopVars;
-        for (size_t i = 0; i < numBatchLoops; ++i) {
-            declaredLoopVars.insert(nest[i].var);
+        for (size_t loopIdx : batchLoopIndices) {
+            declaredLoopVars.insert(nest[loopIdx].var);
         }
         declaredLoopVars.insert(iVar);
         declaredLoopVars.insert(jVar);
@@ -291,11 +268,10 @@ public:
                 outRank = outDimsIt->second.size();
             }
             size_t prefixDims = (outRank > 2) ? (outRank - 2) : 0;
-            size_t availableOuter = (nSize > 2) ? (nSize - 2) : 0;
-            size_t useOuter = std::min(prefixDims, availableOuter);
+            if (prefixDims > batchLoopIndices.size()) return "";
 
-            for (size_t i = 0; i < useOuter; ++i) {
-                yIdxBuilder << "[" << nest[i].var << "]";
+            for (size_t i = 0; i < prefixDims; ++i) {
+                yIdxBuilder << "[" << nest[batchLoopIndices[i]].var << "]";
             }
             yIdxBuilder << "[" << iVar << "]";
             yIdxBuilder << "[" << jVar << "]";

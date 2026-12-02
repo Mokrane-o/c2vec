@@ -313,9 +313,9 @@ private:
 
     std::string generateOptimalSlice(const OperationAnalysis &analysis,
                                      const std::map<std::string, std::vector<std::string>> &arrayDims) {
-        if (analysis.inputArrays.empty() || analysis.outputArray.empty()) return "// Error: missing input/output arrays\n";
+        if (analysis.inputArrays.empty() || analysis.outputArray.empty()) return "";
         const auto &nest = analysis.loopAnalysis.nest;
-        if (nest.empty()) return "// Error: no loops\n";
+        if (nest.empty()) return "";
         SliceStrategy strat = selectStrategy(analysis, arrayDims);
         std::stringstream ss;
         ss << "// RVV Vectorized Slice Operation\n";
@@ -372,7 +372,7 @@ private:
             if (m.arrayName == input) inAcc = &m;
             if (m.arrayName == output) outAcc = &m;
         }
-        if (!inAcc || !outAcc) return "// Error: missing mem access info for affine strategy\n";
+        if (!inAcc || !outAcc) return "";
         std::stringstream ss;
         ss << "// Affine-indexed vectorization (flattened offsets)\n";
         int d = 1;

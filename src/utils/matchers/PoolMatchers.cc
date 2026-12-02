@@ -126,9 +126,6 @@ bool PoolMatchers::detectMaxPool(const LoopPatternAnalysis &la, OperationAnalysi
         if (kernelW.empty() && kBounds.size() > 1) kernelW = kBounds[1];
     }
 
-    if (kernelH.empty()) kernelH = "2";
-    if (kernelW.empty()) kernelW = "2";
-
     op.kernelH = kernelH;
     op.kernelW = kernelW;
 

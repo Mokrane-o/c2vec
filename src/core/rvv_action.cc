@@ -1,6 +1,7 @@
 #include "core/rvv_action.h"
 #include "core/output_handler.h"
 #include "core/rvv_transformer.h"
+#include "core/cli_options.h"
 #include "clang/Rewrite/Core/Rewriter.h"
 #include "clang/Frontend/CompilerInstance.h"
 #include "clang/Basic/SourceManager.h"
@@ -96,7 +97,7 @@ void Action::EndSourceFileAction() {
             return;
         }
 
-        std::cout << "Successfully converted to: " << OutPath << "\n";
+        if (Verbose) std::cout << "Successfully converted to: " << OutPath << "\n";
     } else {
         // Output to stdout
         std::cout << FinalCode;

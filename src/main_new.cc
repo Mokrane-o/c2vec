@@ -14,6 +14,7 @@
 #include "core/batch_processor.h"
 #include "core/output_handler.h"
 #include "core/operation_controls.h"
+#include "core/cli_options.h"
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -146,16 +147,14 @@ int main(int argc, const char **argv) {
         return processBatchFolder(inputFolderArg, outputFolderArg, adjustedArgc, adjustedArgv.data());
     } else if (multiFileBatchMode && outputPattern.find('%') != std::string::npos) {
         // Multi-file pattern mode
-        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
-        auto ParserCheck = CommonOptionsParser::create(adjustedArgc, adjustedArgv.data(), Opts, llvm::cl::OneOrMore);
+        auto ParserCheck = CommonOptionsParser::create(adjustedArgc, adjustedArgv.data(), C2vecToolCategory, llvm::cl::OneOrMore);
         if (!ParserCheck) return 1;
         
         std::vector<std::string> sourceFiles = ParserCheck.get().getSourcePathList();
         return processBatchFiles(sourceFiles, outputPattern, adjustedArgc, adjustedArgv.data());
     } else {
         // Single file mode
-        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
-        auto Parser = CommonOptionsParser::create(adjustedArgc, adjustedArgv.data(), Opts);
+        auto Parser = CommonOptionsParser::create(adjustedArgc, adjustedArgv.data(), C2vecToolCategory);
         if (!Parser) return 1;
 
         auto sourceFiles = Parser.get().getSourcePathList();

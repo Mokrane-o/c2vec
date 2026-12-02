@@ -40,7 +40,7 @@ public:
 
         line(ss, d, m_type_info.c_type + " row_sum = " + getZeroValue() + ";");
         smLoop(ss, d++, iV, iB);
-        line(ss, d, vfloat_t() + " v = rvv_exp_f32m1(" + generateVfsub_vf(generateVle("&" + in + baseIdx + "[" + iV + "]", "vl"), "row_max", "vl") + ", vl);");
+        line(ss, d, vfloat_t() + " v = rvv_exp_" + getTypeSuffix() + "(" + generateVfsub_vf(generateVle("&" + in + baseIdx + "[" + iV + "]", "vl"), "row_max", "vl") + ", vl);");
         line(ss, d, generateVse("&" + out + baseIdx + "[" + iV + "]", "v", "vl") + ";");
         line(ss, d, vfloat_t() + " vs = " + generateVfmv_v_f("row_sum", "vl") + ";\n        row_sum = " + generateVfmv_f_s(generateVfredusum("v", "vs", "vl")) + ";");
         line(ss, d, iV + "_rvv += vl;"); end(ss, --d);

@@ -23,7 +23,7 @@ private:
         std::stringstream ss;
         
         if (analysis.inputArrays.empty() || analysis.outputArray.empty()) {
-            return "// Error: Resize operation missing input/output arrays\n";
+            return "";
         }
         
         std::string input = analysis.inputArrays[0];
@@ -73,10 +73,10 @@ private:
         output = remapArrayName(output, true);
         
         const auto& nest = analysis.loopAnalysis.nest;
-        if (nest.size() < 2) return "// Error: Resize needs at least 2D loops\n";
+        if (nest.size() < 2) return "";
         // Note: current implementation assumes 2D spatial (H, W); 1D arrays not yet supported
         if (nest.size() == 1) {
-            return "// Error: Resize on 1D arrays not yet implemented (requires special indexing)\n";
+            return "";
         }
         
         // Detect scale using helper (falls back to heuristics)

@@ -1,5 +1,6 @@
 #include "core/output_handler.h"
 #include "core/operation_controls.h"
+#include "core/cli_options.h"
 #include "core/rvv_action.h"
 #include "core/batch_processor.h"
 #include "../utils/helper_functions.h"
@@ -23,7 +24,7 @@ int processBatchFolder(const std::string& inputFolder, const std::string& output
         return 0;
     }
 
-    std::cout << "Found " << cFiles.size() << " .c file(s) to process..." << std::endl;
+    if (Verbose) std::cout << "Found " << cFiles.size() << " .c file(s) to process..." << std::endl;
 
     // Create output folder
     try {
@@ -38,8 +39,10 @@ int processBatchFolder(const std::string& inputFolder, const std::string& output
     int failureCount = 0;
 
     for (const auto& cFile : cFiles) {
-        std::cout << "Processing: " << cFile << std::endl;
-        std::flush(std::cout);
+        if (Verbose) {
+            std::cout << "Processing: " << cFile << std::endl;
+            std::flush(std::cout);
+        }
 
         // Compute output path maintaining folder structure
         std::string outPath = getOutputPath(cFile, inputFolder, outputFolder);
@@ -72,8 +75,7 @@ int processBatchFolder(const std::string& inputFolder, const std::string& output
 
         int argc_temp = static_cast<int>(argv_temp.size());
 
-        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
-        auto Parser = clang::tooling::CommonOptionsParser::create(argc_temp, const_cast<const char**>(argv_temp.data()), Opts, llvm::cl::OneOrMore);
+        auto Parser = clang::tooling::CommonOptionsParser::create(argc_temp, const_cast<const char**>(argv_temp.data()), C2vecToolCategory, llvm::cl::OneOrMore);
         if (!Parser) {
             std::cerr << "  -> Failed to parse arguments" << std::endl;
             failureCount++;
@@ -91,7 +93,7 @@ int processBatchFolder(const std::string& inputFolder, const std::string& output
 
         int result = Tool.run(clang::tooling::newFrontendActionFactory<Action>().get());
         if (result == 0) {
-            std::cout << "  -> Successfully converted to: " << outPath << std::endl;
+            if (Verbose) std::cout << "  -> Successfully converted to: " << outPath << std::endl;
             successCount++;
         } else {
             std::cerr << "  -> Failed to convert" << std::endl;
@@ -99,9 +101,11 @@ int processBatchFolder(const std::string& inputFolder, const std::string& output
         }
     }
 
-    std::cout << "\nBatch processing complete:" << std::endl;
-    std::cout << "  Success: " << successCount << std::endl;
-    std::cout << "  Failed: " << failureCount << std::endl;
+    if (Verbose) {
+        std::cout << "\nBatch processing complete:" << std::endl;
+        std::cout << "  Success: " << successCount << std::endl;
+        std::cout << "  Failed: " << failureCount << std::endl;
+    }
 
     return failureCount == 0 ? 0 : 1;
 }
@@ -112,8 +116,10 @@ int processBatchFiles(const std::vector<std::string>& files, const std::string& 
     int failureCount = 0;
 
     for (const auto& file : files) {
-        std::cout << "Processing: " << file << std::endl;
-        std::flush(std::cout);
+        if (Verbose) {
+            std::cout << "Processing: " << file << std::endl;
+            std::flush(std::cout);
+        }
 
         // Apply output pattern
         std::string outPath = applyOutputPattern(file, outputPattern);
@@ -142,8 +148,7 @@ int processBatchFiles(const std::vector<std::string>& files, const std::string& 
 
         int argc_temp = static_cast<int>(argv_temp.size());
 
-        static llvm::cl::OptionCategory Opts(C2VEC_TOOL_NAME "-tool");
-        auto Parser = clang::tooling::CommonOptionsParser::create(argc_temp, const_cast<const char**>(argv_temp.data()), Opts, llvm::cl::OneOrMore);
+        auto Parser = clang::tooling::CommonOptionsParser::create(argc_temp, const_cast<const char**>(argv_temp.data()), C2vecToolCategory, llvm::cl::OneOrMore);
         if (!Parser) {
             std::cerr << "  -> Failed to parse arguments" << std::endl;
             failureCount++;
@@ -161,7 +166,7 @@ int processBatchFiles(const std::vector<std::string>& files, const std::string& 
 
         int result = Tool.run(clang::tooling::newFrontendActionFactory<Action>().get());
         if (result == 0) {
-            std::cout << "  -> Successfully converted to: " << outPath << std::endl;
+            if (Verbose) std::cout << "  -> Successfully converted to: " << outPath << std::endl;
             successCount++;
         } else {
             std::cerr << "  -> Failed to convert" << std::endl;
@@ -169,9 +174,11 @@ int processBatchFiles(const std::vector<std::string>& files, const std::string& 
         }
     }
 
-    std::cout << "\nBatch processing complete:" << std::endl;
-    std::cout << "  Success: " << successCount << std::endl;
-    std::cout << "  Failed: " << failureCount << std::endl;
+    if (Verbose) {
+        std::cout << "\nBatch processing complete:" << std::endl;
+        std::cout << "  Success: " << successCount << std::endl;
+        std::cout << "  Failed: " << failureCount << std::endl;
+    }
 
     return failureCount == 0 ? 0 : 1;
 }

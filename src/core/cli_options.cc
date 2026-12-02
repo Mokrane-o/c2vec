@@ -1,5 +1,12 @@
 #include "core/cli_options.h"
 
+llvm::cl::OptionCategory C2vecToolCategory(C2VEC_TOOL_NAME "-tool");
+
+llvm::cl::opt<bool> Verbose("verbose",
+    llvm::cl::desc("Print conversion progress and status messages"),
+    llvm::cl::cat(C2vecToolCategory),
+    llvm::cl::init(false));
+
 llvm::cl::opt<bool> EnableConv("enable-conv",
     llvm::cl::desc("Enable convolution conversion"),
     llvm::cl::init(true));

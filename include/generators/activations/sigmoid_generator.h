@@ -25,7 +25,7 @@ public:
 
         // Safety Check: Ensure we have input arrays
         if (analysis.inputArrays.empty()) {
-            return "// Error: Sigmoid operation detected but no input arrays found.\n";
+            return "";
         }
 
         std::string out = analysis.outputArray;
@@ -289,7 +289,7 @@ public:
                 outputStrideBytes = strideToBytes(outputStrideElem);
             }
         }
-        if (dims.empty()) return "// Error: No dimensions found for loop generation\n";
+        if (dims.empty()) return "";
 
         std::string fullIdx;
         // Generate outer loops

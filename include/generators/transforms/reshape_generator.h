@@ -16,7 +16,7 @@ public:
         std::stringstream ss;
 
         if (analysis.inputArrays.empty() || analysis.outputArray.empty()) {
-            return "// Error: Reshape operation missing input/output arrays\n";
+            return "";
         }
 
         const std::string input = analysis.inputArrays[0];
@@ -30,7 +30,7 @@ public:
             for (const auto &l : analysis.loopAnalysis.nest) outDims.push_back(l.bound);
         }
 
-        if (outDims.empty()) return "// Error: Cannot determine output dimensions for reshape\n";
+        if (outDims.empty()) return "";
 
         auto evalStaticCount = [](const std::vector<std::string>& dims, size_t& totalOut) -> bool {
             totalOut = 1;

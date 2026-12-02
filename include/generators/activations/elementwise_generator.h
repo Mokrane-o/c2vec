@@ -23,7 +23,7 @@ public:
         
         // Safety Check: Ensure we have input arrays
         if (analysis.inputArrays.empty()) {
-            return "// Error: ElementWise operation detected but no input arrays found.\n";
+            return "";
         }
 
         std::string out = analysis.outputArray;
@@ -45,7 +45,7 @@ public:
         if (nest.size() == 1 && dims.size() > 1) {
             dims = {nest[0].bound};
         }
-        if (dims.empty()) return "// Error: No dimensions found for loop generation\n";
+        if (dims.empty()) return "";
 
         std::string fullIdx;
         // Generate outer loops
