@@ -363,6 +363,7 @@ for model in "${MODELS[@]}"; do
         # Link scalar + RVV + model-specific harness
         "$CC" "${CFLAGS[@]}" \
             -DMODEL_NAME="$model_safe" \
+            -DUSE_RVV \
             "$TEST_C" \
             "$SCALAR_OBJ" \
             "$RVV_OBJ" \
@@ -392,6 +393,7 @@ for model in "${MODELS[@]}"; do
 
     "$CC" "${CFLAGS[@]}" \
         -DMODEL_NAME="$model_safe" \
+        -DUSE_RVV \
         "$TEST_C" \
         "$SCALAR_OBJ" \
         "$RVV_OBJ" \
