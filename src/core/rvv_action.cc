@@ -9,6 +9,7 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+#include <exception>
 
 namespace {
 
@@ -45,9 +46,21 @@ Action::Action() : Transformer(TheRewriter) {}
 void Action::EndSourceFileAction() {
     const bool isModelFp16 = modelUsesFloat16(TheRewriter);
 
-    std::string FinalCode = processAndFormatOutput(TheRewriter, getCompilerInstance());
+    std::string FinalCode;
+    try {
+        FinalCode = processAndFormatOutput(TheRewriter, getCompilerInstance());
+    } catch (const std::exception &error) {
+        auto &diagnostics = getCompilerInstance().getDiagnostics();
+        const unsigned id = diagnostics.getCustomDiagID(clang::DiagnosticsEngine::Error, "%0");
+        diagnostics.Report(id) << error.what();
+        return;
+    }
     if (isModelFp16) {
+#ifdef C2VEC_TARGET_SVE
+        FinalCode = "#define C2SVE_MODEL_IS_FP16 1\n" + FinalCode;
+#else
         FinalCode = "#define C2RVV_MODEL_IS_FP16 1\n" + FinalCode;
+#endif
     }
 
 

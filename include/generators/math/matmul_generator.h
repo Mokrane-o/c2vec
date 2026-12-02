@@ -1,7 +1,7 @@
 #ifndef MATMUL_GENERATOR_H
 #define MATMUL_GENERATOR_H
 
-#include "../core/rvv_generator.h"
+#include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
 #include "../../matchers/DetectorUtils.h"
 #include <map>
@@ -11,7 +11,7 @@
 #include <set>
 #include <cctype>
 
-class MatMulGenerator : public RVVGenerator {
+class MatMulGenerator : public VectorGenerator {
 public:
     std::string generate(const OperationAnalysis &analysis,
                         const std::map<std::string, std::vector<std::string>> &arrayDims) override {

@@ -12,12 +12,41 @@
 #define MODEL_NAME_STR STRINGIFY(MODEL_NAME)
 
 #define SCALAR_ENTRY CONCAT(MODEL_NAME, _scalar_entry)
-#define RVV_ENTRY    CONCAT(MODEL_NAME, _rvv_entry)
+
+#ifndef RVV_ENTRY
+#define RVV_ENTRY CONCAT(MODEL_NAME, _rvv_entry)
+#endif
+
+#ifndef SVE_ENTRY
+#define SVE_ENTRY CONCAT(MODEL_NAME, _sve_entry)
+#endif
+
+#if defined(USE_RVV) || defined(RVV_BACKEND)
+#ifndef VEC_ENTRY
+#define VEC_ENTRY RVV_ENTRY
+#endif
+#ifndef VEC_LABEL
+#define VEC_LABEL "RVV (Vector)"
+#endif
+#ifndef VEC_SHORT_NAME
+#define VEC_SHORT_NAME "RVV"
+#endif
+#else
+#ifndef VEC_ENTRY
+#define VEC_ENTRY SVE_ENTRY
+#endif
+#ifndef VEC_LABEL
+#define VEC_LABEL "SVE (Vector)"
+#endif
+#ifndef VEC_SHORT_NAME
+#define VEC_SHORT_NAME "SVE"
+#endif
+#endif
 
 // Forward declare using flexible signatures to prevent compiler type mismatches
 // across different model shapes (ViT vs YOLO vs ResNet)
 extern void SCALAR_ENTRY();
-extern void RVV_ENTRY();
+extern void VEC_ENTRY();
 
 static int load_classes(const char *path, char classes[10][64]) {
     FILE *file = fopen(path, "r");
@@ -58,12 +87,12 @@ static void report(const char *model, const float output[1][10], char classes[10
 int main(int argc, char **argv) {
     const char *csv = argc > 1 ? argv[1] : "cifar10_classes.csv";
     char classes[10][64] = {{0}};
-    
-    // Note: If you want this template to handle non-CIFAR models like YOLO, 
+
+    // Note: If you want this template to handle non-CIFAR models like YOLO,
     // input/output buffer initializations can be handled dynamically or conditionally.
     float input[1][3][32][32] = {{{{0}}}};
-    float scalar_output[1][10], rvv_output[1][10];
-    
+    float scalar_output[1][10], vec_output[1][10];
+
     int count = load_classes(csv, classes);
     if (count != 10) {
         fprintf(stderr, "Expected 10 class names in %s, found %d\n", csv, count);
@@ -71,26 +100,26 @@ int main(int argc, char **argv) {
     }
 
     printf("========================================\n");
-    printf("Running Comparison for: %s\n", MODEL_NAME_STR);
+    printf("Running Comparison for: %s (%s)\n", MODEL_NAME_STR, VEC_SHORT_NAME);
     printf("========================================\n");
 
-    // Call the dynamically resolved entries linked from scalar.o and rvv.o
+    // Call the dynamically resolved entries linked from scalar.o and vector object
     // (Cast to match expected pointer signature if your models share a uniform type)
     ((void (*)(const float(*)[3][32][32], float(*)[10]))SCALAR_ENTRY)(input, scalar_output);
-    ((void (*)(const float(*)[3][32][32], float(*)[10]))RVV_ENTRY)(input, rvv_output);
+    ((void (*)(const float(*)[3][32][32], float(*)[10]))VEC_ENTRY)(input, vec_output);
 
     report("C (Scalar)", scalar_output, classes);
     printf("\n");
-    report("RVV (Vector)", rvv_output, classes);
+    report(VEC_LABEL, vec_output, classes);
 
     // Optional numerical verification
     float max_diff = 0.0f;
     for (int i = 0; i < 10; ++i) {
-        float diff = fabsf(scalar_output[0][i] - rvv_output[0][i]);
+        float diff = fabsf(scalar_output[0][i] - vec_output[0][i]);
         if (diff > max_diff) max_diff = diff;
     }
     printf("----------------------------------------\n");
-    printf("Max absolute difference (Scalar vs RVV): %.6f\n", max_diff);
+    printf("Max absolute difference (Scalar vs %s): %.6f\n", VEC_SHORT_NAME, max_diff);
     printf("========================================\n");
 
     return 0;

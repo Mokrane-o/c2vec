@@ -1,7 +1,7 @@
 #ifndef DEEP_CONV_GENERATOR_H
 #define DEEP_CONV_GENERATOR_H
 
-#include "../core/rvv_generator.h"
+#include "../core/vector_generator.h"
 #include "../../core/pattern_detector.h"
 
 #include <algorithm>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-class DeepConvGenerator : public RVVGenerator {
+class DeepConvGenerator : public VectorGenerator {
 private:
     static std::string trim(const std::string &s) {
         size_t b = s.find_first_not_of(" \t\n\r");
@@ -376,8 +376,12 @@ public:
         const std::string weightExprFinal = useDepthwiseUnitPath ? weightExprDepthwise : weightExprGeneric;
 
         const bool useStride2GatherFastPath =
+#ifdef C2VEC_TARGET_SVE
+            false; // RVV's doubled-LMUL table lookup has no SVE register-group equivalent.
+#else
             (strideW == "2" && m_sew == "32" && m_type_info.op_suffix == "f" &&
              m_lmul.find("f") == std::string::npos && lmulToInt(m_lmul) <= 4);
+#endif
         const std::string stride2GatherWideLmul =
             useStride2GatherFastPath ? intToLmul(lmulToInt(m_lmul) * 2) : "";
 
