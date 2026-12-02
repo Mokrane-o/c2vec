@@ -120,6 +120,7 @@ for model in "${MODELS[@]}"; do
     echo "[4/4] Linking Test Binary using $(basename "$TEST_C")..."
     $CC $CFLAGS \
         -DMODEL_NAME=${model_safe} \
+        -DUSE_RVV \
         "$TEST_C" \
         "$MODEL_OUT/scalar.o" \
         "$MODEL_OUT/rvv.o" \
